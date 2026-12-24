@@ -1,0 +1,47 @@
+name: "기능 추가·개선"
+description: "FastAPI · LangGraph · 도구 호출"
+body:
+  - type: dropdown
+    id: repositories
+    attributes:
+      label: "관련 레포 (복수 선택 가능)"
+      multiple: true
+      options:
+        - Backend
+        - Frontend
+        - AI
+        - Infra
+  - type: textarea
+    id: goal
+    attributes:
+      label: "기능 설명"
+      placeholder: |
+        여러 종목이 검색되면 후보를 보여주고 다시 질문
+    validations:
+      required: true
+  - type: textarea
+    id: tasks
+    attributes:
+      label: "할 일"
+      placeholder: |
+        - [ ] 후보 목록과 후속 질문 처리
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: "완료 조건"
+      placeholder: |
+        - [ ] 종목이 확정되기 전에는 주문서 생성 보류
+    validations:
+      required: true
+  - type: textarea
+    id: dependencies
+    attributes:
+      label: "관련 이슈"
+      placeholder: |
+        선행 작업 · 다른 레포 이슈 링크
+  - type: textarea
+    id: references
+    attributes:
+      label: "입력 예시 · 기대 답변 (선택)"
+      placeholder: |
+        입력 문장 · 기대 답변 또는 도구 · 화면 문맥
