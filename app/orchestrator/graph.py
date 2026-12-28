@@ -5,28 +5,29 @@ from langchain_core.tools import BaseTool
 from langgraph.graph import END, START, StateGraph
 
 from app.orchestrator.agent import make_agent
-from app.orchestrator.executor import ApplyForm, make_executor
-from app.orchestrator.response import build_response, build_text_response
+from app.orchestrator.executor import make_executor
+from app.orchestrator.response import build_response
 from app.orchestrator.state import OrchestratorInput, OrchestratorState
-from app.tools import DEMO_TOOLS
+from app.tools import CLIENT_TOOLS, SERVER_TOOLS
 
 
 def build_graph(
     model: BaseChatModel,
     *,
-    tools: Sequence[BaseTool] = DEMO_TOOLS,
-    apply_form: ApplyForm | None = None,
-    text_response: bool = False,
+    client_tools: Sequence[BaseTool] = CLIENT_TOOLS,
+    server_tools: Sequence[BaseTool] = SERVER_TOOLS,
 ):
-    """한 번 판단하고, 허용된 도구를 최대 한 번 실행한 뒤 Python으로 응답한다."""
-    registry = {tool.name: tool for tool in tools}
-    if len(registry) != len(tools):
+    """한 번 판단하고, 화면 동작을 준비하거나 서버 도구를 실행한다."""
+    clients = {tool.name: tool for tool in client_tools}
+    servers = {tool.name: tool for tool in server_tools}
+    tools = (*client_tools, *server_tools)
+    if len(clients.keys() | servers.keys()) != len(tools):
         raise ValueError("도구 이름이 중복되었습니다.")
 
     builder = StateGraph(OrchestratorState, input_schema=OrchestratorInput)
     builder.add_node("agent", make_agent(model, tools))
-    builder.add_node("execute_tool", make_executor(registry, apply_form))
-    builder.add_node("build_response", build_text_response if text_response else build_response)
+    builder.add_node("execute_tool", make_executor(clients, servers))
+    builder.add_node("build_response", build_response)
 
     builder.add_edge(START, "agent")
     builder.add_conditional_edges(

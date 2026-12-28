@@ -6,7 +6,6 @@ from langsmith import tracing_context
 
 from app.common.config import Settings
 from app.common.schemas import AgentRequest, AgentResponse
-from app.orchestrator.executor import ApplyForm
 from app.orchestrator.graph import build_graph
 
 
@@ -27,10 +26,9 @@ def _configured_model() -> ChatOpenAI | None:
 async def orchestrate(
     request: AgentRequest,
     *,
-    apply_form: ApplyForm | None = None,
     model: BaseChatModel | None = None,
 ) -> AgentResponse:
-    """Speech와 텍스트 입력이 공유하는 진입점. 화면 연동은 서버가 제공한다."""
+    """텍스트와 음성 요청을 같은 그래프로 처리한다. 결과 전달은 호출자가 담당한다."""
     if model is None:
         model = _configured_model()
     if model is None:
@@ -38,6 +36,6 @@ async def orchestrate(
 
     # 주문 내용과 원문 요청은 LangSmith로 전송하지 않는다.
     with tracing_context(enabled=False):
-        graph = build_graph(model, apply_form=apply_form)
+        graph = build_graph(model)
         state = await graph.ainvoke({"request": request})
         return state["response"]

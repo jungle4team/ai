@@ -2,6 +2,90 @@
 
 Python, FastAPI, LangGraph, LangSmith
 
+## 텍스트와 음성의 공통 에이전트 인터페이스
+
+텍스트 API와 음성 모듈 모두 [AgentRequest](app/common/schemas.py)를 [orchestrate()](app/orchestrator/service.py)에 전달하고 `AgentResponse`를 받는다. 입력 경로에 따라 그래프나 도구를 다르게 선택하지 않는다.
+
+### 텍스트 요청
+
+FastAPI의 `POST /agent/requests`에 JSON을 보낸다. 응답 본문은 `AgentResponse` 그대로다. 이 예시는 모델 설정 시 입력 문장을 외부 모델에 전달하므로 가상 데이터를 사용한다.
+
+```bash
+curl -X POST http://localhost:8000/agent/requests \
+  -H 'Content-Type: application/json' \
+  -d '{"request_id":"req_001","conversation_id":"conv_001","input_type":"text","text":"삼전 10주 시장가로 사줘"}'
+```
+
+### 음성 모듈에서 호출
+
+같은 FastAPI 프로세스 안에서 전사와 위임 이벤트를 조합한 최종 요청문을 전달한다.
+
+```python
+from app.common.schemas import AgentRequest
+from app.orchestrator.service import orchestrate
+
+request = AgentRequest(
+    request_id="req_002",
+    conversation_id="conv_001",
+    input_type="voice",
+    text="삼전 10주 시장가로 사줘",
+)
+response = await orchestrate(request)
+```
+
+`request_id`는 요청마다 구분하고 같은 대화에서는 `conversation_id`를 유지한다. 현재는 요청 한 건씩 처리하며 이전 발화의 주문 조건을 자동으로 합치지 않는다. 두 ID는 각각 1~80자, `text`는 1~500자다. `input_type`은 `text`(기본값) 또는 `voice`다. 모델에는 사용자 입력 중 `text`만 보낸다.
+
+### 공통 응답 예시
+
+```json
+{
+  "request_id": "req_001",
+  "status": "success",
+  "answer": "삼성전자 10주 시장가 매수 조건을 확인해 주세요.",
+  "action": {
+    "type": "open_order_review",
+    "params": {
+      "symbol": "005930",
+      "side": "BUY",
+      "quantity": 10,
+      "order_type": "MARKET",
+      "limit_price": null
+    }
+  }
+}
+```
+
+주문 조건은 기존 최상위 `order_intent`에서 `action.params`로 옮겼다. 텍스트와 음성 모두 `answer`로 사용자에게 안내하고, `action`이 있으면 화면을 담당하는 클라이언트로 전달한다.
+
+| 상태 | 응답 처리 |
+| --- | --- |
+| `success` | `action.type`이 `open_order_review`이면 `params`로 기존 주문 검토 흐름을 시작한다. 조회 답변은 `action`이 `null`이다. |
+| `needs_clarification` | 누락된 조건이나 지원하는 요청에 대해 `answer`의 질문만 안내한다. `action`은 `null`이다. |
+| `error` | 모델 설정, 도구 호출 또는 검증에 문제가 있다. `action`은 `null`이다. |
+| `cancelled` | 취소 처리를 위해 예약한 상태다. `action`은 `null`이다. |
+
+HTTP 요청 형식이 잘못되면 모델 호출 전에 422로 거부한다. API 키가 없을 때는 `status="error"`를 반환한다. 주문 검토의 `success`는 조건 검증이 끝났다는 뜻이다. 화면 표시, Spring 초안 저장, 최종 주문과 체결은 기존 주문 흐름에서 별도로 확인한다.
+
+### 클라이언트 도구와 서버 도구
+
+두 종류 모두 `@tool(args_schema=...)`로 정의하고 [도구 등록 목록](app/tools/__init__.py)에서 역할을 정한다. 모델은 도구 이름과 인자만 선택한다. 요청 본문이나 모델 인자로 `target`을 지정할 수 없다.
+
+| 등록 위치 | 도구 | AI 서버 처리 | 클라이언트 처리 |
+| --- | --- | --- | --- |
+| `CLIENT_TOOLS` | [open_order_review](app/tools/client/trade.py) | 종목 별칭을 코드로 바꾸고 주문 조건을 검증해 `action` 생성 | 기존 주문 검토 화면에서 수정과 최종 확인 진행 |
+| `SERVER_TOOLS` | [lookup_symbol](app/tools/server/market.py) | 시연용 목록에서 삼성전자 또는 SK하이닉스 종목 코드를 조회해 `answer` 생성 | 답변 안내 |
+
+예를 들어 “하닉 종목 코드 알려줘”는 아래 응답으로 끝난다.
+
+```json
+{
+  "request_id": "req_003",
+  "status": "success",
+  "answer": "SK하이닉스의 종목 코드는 000660입니다.",
+  "action": null
+}
+```
+
 ## 1차 시연 · 테스트 주문서와 종목 코드 조회
 
 ```bash
@@ -9,12 +93,12 @@ docker compose up -d --build --wait
 docker compose exec ai python -m tests.demo_orders
 ```
 
-API 키 없이 고정된 모델 응답 3건으로 실제 그래프와 도구를 실행한다. 터미널에 초안을 표시하면 테스트용 화면 확인(ACK)을 반환한다. 실제 음성·Spring·브라우저 연결과 주문 제출은 포함하지 않는다.
+API 키 없이 고정된 모델 응답 3건으로 실제 그래프와 도구를 실행한다. 응답을 받은 뒤 별도로 터미널에 주문 조건을 표시하고 화면 반영 확인(ACK)을 모의한다. 실제 음성·Spring·브라우저 연결과 주문 제출은 포함하지 않는다.
 
 | 입력 | 기대 결과 |
 | --- | --- |
 | 삼전 10주 시장가로 사줘 | 삼성전자 매수 초안에 10주와 시장가 표시 |
-| 삼전 시장가로 팔아줘 | 수량을 빈칸으로 두고 몇 주인지 질문 |
+| 삼전 시장가로 팔아줘 | “몇 주인가요?”라고 질문하고 화면 동작은 반환하지 않음 |
 | 하닉 종목 코드 알려줘 | SK하이닉스 종목 코드 000660 안내 |
 
 실제 모델로 입력을 해석하려면 로컬 `.env`에 `OPENAI_API_KEY`와 `OPENAI_MODEL`(기본 `gpt-5-mini`)을 설정한다. 다음 명령은 입력 문장을 OpenAI에 전송하므로 가상 예시만 사용한다.
@@ -27,14 +111,15 @@ docker compose exec ai python -m tests.demo_orders --live "삼전 10주 시장�
 ### 실행 흐름
 
 ```text
-START → agent ─┬─ 도구 1개 선택 → execute_tool ─┐
-               └─ 미선택 또는 오류 ────────────┴→ build_response → END
+START → agent
+          ├─ 도구 선택 → execute_tool → build_response → END
+          └─ 미선택 또는 오류 ──────────→ build_response → END
 ```
 
-- `app/orchestrator/service.py`의 `await orchestrate(request, apply_form=...)`가 기존 `AgentResponse` 형식으로 응답한다. 이 경로는 LangSmith 추적을 끈다.
-- Agent는 요청당 모델을 한 번 호출한다. [DEMO_TOOLS](app/tools/__init__.py)에 등록한 도구의 명세만 제공하며, 미등록 도구·복수 호출·잘못된 인자를 거부한다.
-- `create_order_draft`는 확인한 값으로만 초안을 만든다. `lookup_symbol`은 시연 목록에서 삼성전자와 SK하이닉스의 코드만 조회한다.
-- `apply_form(request_id, draft)`는 초안을 표시하고 `{"request_id": "...", "applied": true}`를 반환하는 비동기 함수다. 필수 값이 빠지면 되묻고, 완성된 초안도 같은 요청의 적용 확인이 있어야 성공으로 안내한다.
+- `await orchestrate(request)`가 두 입력 경로의 공통 진입점이다. 이 경로는 LangSmith 추적을 끈다.
+- Agent는 요청당 모델을 한 번 호출한다. [그래프](app/orchestrator/graph.py) 구성 시 도구 이름의 중복을 검사하고, 실행 시 미등록 도구·복수 호출·잘못된 인자를 거부한다.
+- [execute_tool](app/orchestrator/executor.py)은 등록된 도구를 `await tool.ainvoke(args)`로 호출한다. 클라이언트 도구는 화면 동작과 안내 문구를 담은 `ClientToolResult`를 반환한다. 실제 화면 동작은 프론트가 수행한다. 서버 도구는 조회 결과를 문자열로 반환한다.
+- 화면과 연결된 호출자는 응답을 받은 뒤 선택적으로 [apply_order_form(response, apply_form)](app/common/order_form.py)을 실행할 수 있다. 같은 요청의 ACK만 확인하며 이 결과는 에이전트 응답을 바꾸지 않는다.
 
 ## Docker로 개발하기
 
@@ -72,9 +157,9 @@ uv run uvicorn app.main:app --reload --port 8000   # http://localhost:8000/docs
 | 폴더 (`app/`) | 담당 | 내용 |
 | --- | --- | --- |
 | `orchestrator` | 민서 | 화면·대화 문맥 해석, 되묻기, 복합 요청 순서와 실패 처리 |
-| `tools` | 민서 | 시연용 종목 코드 조회와 주문서 초안 생성 |
+| `tools` | 민서 | 클라이언트의 주문 검토 동작 준비와 서버의 종목 코드 조회 |
 | `news` | 민서 | 브리핑에 쓸 뉴스·공시 모으기, 정리, 요약 |
-| `agents/trade` | 민서 | 수량·금액·비율 해석과 주문서 초안 |
+| `agents/trade` | 민서 | 주문 조건 검증과 누락 항목 확인 |
 | `agents/market` | 민희 | 시세 조회 |
 | `agents/chart` | 민희 | 말로 차트 바꾸기 |
 | `agents/analysis` | 민희 | 종목 분석 |
@@ -85,7 +170,7 @@ uv run uvicorn app.main:app --reload --port 8000   # http://localhost:8000/docs
 ## 규칙
 
 - 에이전트끼리 직접 부르지 않는다. 순서는 `orchestrator`가 정한다.
-- 주문을 제출하는 도구는 만들지 않는다. 주문서 초안까지만 만든다.
+- AI는 주문 검토에 필요한 조건만 전달한다. 최종 주문은 사용자가 기존 화면에서 확인하고 제출한다.
 - LangSmith를 켜면 질문과 답변이 외부 서버로 나간다. 계좌 정보가 들어간 요청에는 켜지 않는다.
 
 ## 협업 기준

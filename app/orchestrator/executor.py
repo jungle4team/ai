@@ -1,25 +1,25 @@
-import asyncio
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Mapping
 
 from langchain_core.tools import BaseTool, ToolException
-from pydantic import TypeAdapter, ValidationError
+from pydantic import ValidationError
 
-from app.agents.trade.schemas import OrderDraft
-from app.orchestrator.state import OrchestratorState, OrderFormAck
-
-ApplyForm = Callable[[str, OrderDraft], Awaitable[OrderFormAck]]
-_ack_adapter = TypeAdapter(OrderFormAck)
+from app.orchestrator.state import OrchestratorState
+from app.tools.client import ClientToolResult
 
 
-def make_executor(tools: Mapping[str, BaseTool], apply_form: ApplyForm | None):
+def make_executor(
+    client_tools: Mapping[str, BaseTool],
+    server_tools: Mapping[str, BaseTool],
+):
     async def execute_tool(state: OrchestratorState) -> dict:
         call = state["tool_call"]
-        tool = tools.get(call["name"])
+        name, args = call["name"], call["args"]
+        tool = client_tools.get(name) or server_tools.get(name)
         if tool is None:
             return {"error": "허용되지 않은 도구입니다."}
 
         try:
-            result = await tool.ainvoke(call["args"])
+            result = await tool.ainvoke(args)
         except ToolException as exc:
             return {"clarification": str(exc)}
         except ValidationError:
@@ -27,17 +27,13 @@ def make_executor(tools: Mapping[str, BaseTool], apply_form: ApplyForm | None):
         except Exception:
             return {"error": "요청한 기능을 실행하지 못했어요."}
 
-        if isinstance(result, str):
-            return {"tool_answer": result}
-        if not isinstance(result, OrderDraft):
-            return {"error": "도구의 처리 결과를 확인하지 못했어요."}
+        if name in client_tools:
+            if not isinstance(result, ClientToolResult) or result.action.type != name:
+                return {"error": "요청한 화면 동작을 확인하지 못했어요."}
+            return {"action": result.action, "tool_answer": result.answer}
 
-        if apply_form is None or not result.model_dump(exclude_none=True):
-            return {"order_draft": result}
-        try:
-            ack = await asyncio.wait_for(apply_form(state["request"].request_id, result), timeout=5)
-            return {"order_draft": result, "form_ack": _ack_adapter.validate_python(ack, strict=True)}
-        except Exception:
-            return {"order_draft": result, "error": "주문서 화면 반영을 확인하지 못했어요."}
+        if not isinstance(result, str) or not result.strip():
+            return {"error": "도구의 처리 결과를 확인하지 못했어요."}
+        return {"tool_answer": result}
 
     return execute_tool

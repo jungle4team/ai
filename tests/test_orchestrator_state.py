@@ -1,9 +1,8 @@
 import pytest
 from pydantic import ValidationError
 
-from app.agents.trade.schemas import OrderDraft
-from app.common.schemas import AgentRequest
-from app.orchestrator.state import OrchestratorState, get_form_applied
+from app.agents.trade.schemas import OrderIntent
+from app.common.schemas import AgentRequest, AgentResponse, ClientAction
 
 
 def test_blank_command_is_rejected():
@@ -13,14 +12,14 @@ def test_blank_command_is_rejected():
 
 def test_limit_order_requires_price():
     fields = {"symbol": "005930", "side": "BUY", "quantity": 10, "order_type": "LIMIT"}
-    assert OrderDraft(**fields).missing_fields == ["limit_price"]
-    assert OrderDraft(**fields, limit_price=70_000).missing_fields == []
+    assert OrderIntent(**fields).missing_fields == ["limit_price"]
+    assert OrderIntent(**fields, limit_price=70_000).missing_fields == []
 
 
 def test_order_type_is_not_assumed():
-    draft = OrderDraft(symbol="005930", side="BUY", quantity=10)
-    assert draft.order_type is None
-    assert draft.missing_fields == ["order_type"]
+    intent = OrderIntent(symbol="005930", side="BUY", quantity=10)
+    assert intent.order_type is None
+    assert intent.missing_fields == ["order_type"]
 
 
 @pytest.mark.parametrize(
@@ -38,16 +37,28 @@ def test_order_type_is_not_assumed():
 )
 def test_invalid_order_fields_are_rejected(fields):
     with pytest.raises(ValidationError):
-        OrderDraft(**fields)
+        OrderIntent(**fields)
 
 
-def test_form_ack_distinguishes_failure_from_no_matching_result():
-    request = AgentRequest(request_id="req_002", conversation_id="conv_001", text="삼성전자 10주 시장가 매수")
-    state: OrchestratorState = {"request": request}
-    assert get_form_applied(state) is None
+def test_existing_three_field_request_defaults_to_text():
+    request = AgentRequest(request_id="req_001", conversation_id="conv_001", text="  삼성전자 10주 매수  ")
+    assert request.input_type == "text"
+    assert request.text == "삼성전자 10주 매수"
 
-    state["form_ack"] = {"request_id": "req_001", "applied": True}
-    assert get_form_applied(state) is None
 
-    state["form_ack"] = {"request_id": request.request_id, "applied": False}
-    assert get_form_applied(state) is False
+def test_only_complete_order_reviews_are_allowed_as_client_actions():
+    intent = OrderIntent(symbol="005930", side="BUY", quantity=10, order_type="MARKET")
+    with pytest.raises(ValidationError):
+        ClientAction(type="submit_order", params=intent)
+    with pytest.raises(ValidationError):
+        ClientAction(type="open_order_review", params=OrderIntent(symbol="005930"))
+
+
+@pytest.mark.parametrize("status", ["needs_clarification", "error", "cancelled"])
+def test_non_success_responses_cannot_carry_an_action(status):
+    action = ClientAction(
+        type="open_order_review",
+        params=OrderIntent(symbol="005930", side="BUY", quantity=10, order_type="MARKET"),
+    )
+    with pytest.raises(ValidationError):
+        AgentResponse(request_id="req_001", status=status, answer="처리하지 않았어요.", action=action)

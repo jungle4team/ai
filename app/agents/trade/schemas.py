@@ -27,7 +27,3 @@ class OrderIntent(BaseModel):
         if self.order_type == "LIMIT":
             required.append("limit_price")
         return [field for field in required if getattr(self, field) is None]
-
-
-# 기존 화면 콜백의 타입 이름을 유지한다.
-OrderDraft = OrderIntent

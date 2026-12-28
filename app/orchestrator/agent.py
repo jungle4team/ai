@@ -7,7 +7,7 @@ from langchain_core.tools import BaseTool
 from app.orchestrator.state import OrchestratorState
 
 INSTRUCTIONS = """너는 테스트용 주식 앱의 요청을 해석한다. 한 요청에 등록된 도구를 최대 하나만 선택한다.
-직접 매수·매도하거나 주문서를 작성해 달라는 요청에만 create_order_draft를 선택한다.
+직접 매수·매도하거나 주문서를 작성해 달라는 요청에만 open_order_review를 선택한다.
 종목은 사용자가 말한 그대로, 주 수와 주당 가격은 정수로 추출한다. 빠진 값은 반드시 null로 둔다.
 매수는 BUY, 매도는 SELL, 시장가는 MARKET, 지정가는 LIMIT이다. 가격과 주문 유형을 지어내지 않는다.
 종목 코드 질문에는 lookup_symbol을 선택한다.

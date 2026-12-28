@@ -1,6 +1,7 @@
-"""1차 시연에서 Agent가 선택할 수 있는 도구."""
+"""도구의 실행 위치는 등록할 때 정한다. 모델은 도구 이름과 인자만 선택한다."""
 
-from app.tools.stocks import lookup_symbol
-from app.tools.trade import create_order_draft
+from app.tools.client.trade import open_order_review
+from app.tools.server.market import lookup_symbol
 
-DEMO_TOOLS = (create_order_draft, lookup_symbol)
+CLIENT_TOOLS = (open_order_review,)
+SERVER_TOOLS = (lookup_symbol,)
