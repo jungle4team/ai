@@ -252,7 +252,7 @@ async def test_openai_tool_call_over_mock_http():
     def respond(request: httpx.Request):
         payload = json.loads(request.content)
         functions = [t["function"] for t in payload["tools"]]
-        assert {f["name"] for f in functions} == {"open_order_review", "lookup_symbol"}
+        assert {f["name"] for f in functions} == {"open_order_review", "lookup_symbol", "update_chart"}
         assert all(f["strict"] for f in functions)
         schemas = {f["name"]: f["parameters"] for f in functions}
         assert set(schemas["open_order_review"]["properties"]) == set(BUY)

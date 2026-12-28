@@ -4,6 +4,7 @@ from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app.agents.chart.schemas import ChartParams
 from app.agents.trade.schemas import OrderIntent
 
 
@@ -23,12 +24,16 @@ class ClientAction(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    type: Literal["open_order_review"]
-    params: OrderIntent
+    type: Literal["open_order_review", "update_chart"]
+    params: OrderIntent | ChartParams
 
     @model_validator(mode="after")
-    def require_complete_order(self) -> Self:
-        if self.params.missing_fields:
+    def validate_params(self) -> Self:
+        if self.type == "update_chart":
+            if not isinstance(self.params, ChartParams):
+                raise ValueError("차트 변경 인자가 필요합니다.")
+            return self
+        if not isinstance(self.params, OrderIntent) or self.params.missing_fields:
             raise ValueError("주문 조건이 모두 있어야 검토를 요청할 수 있습니다.")
         return self
 
