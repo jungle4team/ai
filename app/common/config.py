@@ -1,10 +1,14 @@
 import os
 
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    openai_api_key: SecretStr | None = None
+    openai_model: str = "gpt-5-mini"
 
     langsmith_tracing: bool = False
     langsmith_api_key: str = ""
