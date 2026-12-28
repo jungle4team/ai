@@ -73,6 +73,7 @@ HTTP 요청 형식이 잘못되면 모델 호출 전에 422로 거부한다. API
 | 등록 위치 | 도구 | AI 서버 처리 | 클라이언트 처리 |
 | --- | --- | --- | --- |
 | `CLIENT_TOOLS` | [open_order_review](app/tools/client/trade.py) | 종목 별칭을 코드로 바꾸고 주문 조건을 검증해 `action` 생성 | 기존 주문 검토 화면에서 수정과 최종 확인 진행 |
+| `CLIENT_TOOLS` | [update_chart](app/tools/client/chart.py) | 종목명·봉 주기·지표·이동평균선 검증 | 종목 매칭 후 현재 차트에 반영 |
 | `SERVER_TOOLS` | [lookup_symbol](app/tools/server/market.py) | 시연용 목록에서 삼성전자 또는 SK하이닉스 종목 코드를 조회해 `answer` 생성 | 답변 안내 |
 
 예를 들어 “하닉 종목 코드 알려줘”는 아래 응답으로 끝난다.
@@ -179,3 +180,27 @@ uv run uvicorn app.main:app --reload --port 8000   # http://localhost:8000/docs
 - 레포에는 모듈별 책임과 공통 규격을 남긴다. 요청·응답 변경은 구현과 Swagger에 함께 반영하고 PR에서 영향을 받는 호출 측을 명시한다.
 
 FastAPI의 내부 계약은 로컬 [FastAPI 문서](http://localhost:8000/docs)에서 확인한다. Spring이 브라우저로 반환할 때만 공통 성공 본문 `{"data": ...}`을 적용한다. AI 응답에서 중복으로 감싸지 않는다. 요청 ID로 실패를 추적하며 인증 정보와 계좌 원문은 모델·로그에 보내지 않는다.
+
+### GPT-Live 음성 차트 시연
+
+AI 저장소의 .env에 OPENAI_API_KEY와 MAX_SESSION_SECONDS(기본 120, 범위 15~120)를 설정하고
+그 폴더에서 `docker compose up --build`를 실행한다. 프론트에서는 npm run dev를 실행한다.
+시연은 로컬 전용이며 외부에 포트를 공개하지 않는다. 실제 연결 시 OpenAI 비용이 발생할 수 있다.
+
+- Vite가 /__jay/voice 경로를 FastAPI로 중계한다. GET은 설정을 확인하고 POST는 SDP를 교환한다.
+- 브라우저와 GPT-Live가 WebRTC로 음성을 직접 주고받는다. AI 서버는 오디오를 받지 않는다.
+- 브라우저는 /__jay/voice/events WebSocket에 전사 조각과 client 위임 이벤트를 보낸다.
+  연결별 Turns가 자막을 보내고, 확정한 문장은 input_type=voice로 orchestrate()에 전달한다.
+  연결마다 conversation_id가 하나이고 발화마다 request_id가 다르다. 직전 결과 다시 읽기는 모델을 호출하지 않는다.
+- 이 시연은 update_chart만 허용한다. 브라우저가 변경을 적용한 뒤 GPT-Live에 결과를 전달한다.
+  주문 화면이나 다른 동작은 전달하지 않는다. GPT-Live 외에 오케스트레이터 모델 호출 비용도 발생한다.
+- 예시 명령 “하닉 주봉 켜고 RSI 보여 줘”의 WebSocket 응답은 다음과 같다.
+
+```json
+{"type":"command","text":"하닉 주봉 켜고 RSI 보여 줘","delegation_id":"example","repeat":false,
+ "action":{"type":"update_chart","params":{"stock_name":"하닉","frame":"week","enable":["RSI"],
+ "disable":[],"clear_all":false,"ma_mode":null,"periods":[]}}}
+```
+
+stock_name과 frame이 null이면 기존 값을 유지한다. clear_all을 먼저 적용하고 지표를 켜거나 끈다.
+이동평균 기간은 2~400일, 최대 5개이며 ma_mode로 add, remove, replace를 지원한다.
