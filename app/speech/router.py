@@ -2,13 +2,15 @@
 
 import asyncio
 import re
+from uuid import uuid4
 
 import httpx
 from fastapi import APIRouter, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 
 from app.speech import session
-from app.speech.stt import LiveEvent, Turns
+from app.speech.commands import process_command
+from app.speech.stt import LiveEvent, Turns, backchannel
 
 router = APIRouter(prefix="/__jay/voice", tags=["speech"])
 
@@ -73,29 +75,51 @@ async def events(ws: WebSocket):
     clock = asyncio.get_running_loop().time
     # 세션 연결 준비 시간 45초와 실제 시연 시간을 합한 상한.
     expires = clock() + 45 + session.limit_seconds()
+    conversation_id = uuid4().hex
+    pending = None
+    incoming = asyncio.create_task(ws.receive_text())
     try:
         while clock() < expires:
             deadline = min(turns.deadline or expires, expires)
-            try:
-                async with asyncio.timeout_at(deadline):
-                    data = await ws.receive_text()
-            except TimeoutError:
-                if clock() >= expires:
-                    break
-                if message := turns.flush():
+            tasks = [incoming, pending] if pending else [incoming]
+            done, _ = await asyncio.wait(
+                tasks, timeout=max(0, deadline - clock()), return_when=asyncio.FIRST_COMPLETED
+            )
+            if clock() >= expires:
+                break
+            # 새 발화와 이전 결과가 함께 도착하면 취소/정정을 먼저 처리한다.
+            if incoming in done:
+                data = incoming.result()
+                if len(data) > 16384:
+                    await ws.close(code=1009)
+                    return
+                caption = turns.accept(LiveEvent.model_validate_json(data), clock())
+                if len(turns.text) > 8192 or len(turns.seen) > 10000:
+                    await ws.close(code=1009)
+                    return
+                if caption:
+                    if pending and not backchannel(caption):
+                        pending.cancel()
+                        await asyncio.gather(pending, return_exceptions=True)
+                        pending = None
+                    await ws.send_json({"type": "caption", "text": caption})
+                incoming = asyncio.create_task(ws.receive_text())
+            if pending and pending in done:
+                await ws.send_json(pending.result())
+                pending = None
+            if turns.deadline is not None and clock() >= turns.deadline:
+                message = turns.flush()
+                if message and message["type"] == "command" and not message["repeat"]:
+                    pending = asyncio.create_task(process_command(message, conversation_id))
+                elif message:
                     await ws.send_json(message)
-                continue
-            if len(data) > 16384:
-                await ws.close(code=1009)
-                return
-            caption = turns.accept(LiveEvent.model_validate_json(data), clock())
-            if len(turns.text) > 8192 or len(turns.seen) > 10000:
-                await ws.close(code=1009)
-                return
-            if caption:
-                await ws.send_json({"type": "caption", "text": caption})
         await ws.close()
     except WebSocketDisconnect:
         return
     except (ValueError, KeyError):
         await ws.close(code=1007)
+    finally:
+        tasks = [incoming, pending] if pending else [incoming]
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)

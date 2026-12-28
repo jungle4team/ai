@@ -80,7 +80,28 @@ def test_incomplete_and_late():
     assert turns.flush()["delegation_id"] is None
 
 
-def test_stream():
+def test_stream(monkeypatch):
+    from unittest.mock import AsyncMock, Mock
+
+    from langchain_core.messages import AIMessage
+
+    from app.orchestrator import service
+
+    model = Mock()
+    params = dict(
+        stock_name="하이닉스",
+        frame="week",
+        enable=["RSI"],
+        disable=[],
+        clear_all=False,
+        ma_mode=None,
+        periods=[],
+    )
+    invoke = AsyncMock(
+        return_value=AIMessage(content="", tool_calls=[{"name": "update_chart", "args": params, "id": "c1"}])
+    )
+    model.bind_tools.return_value.ainvoke = invoke
+    monkeypatch.setattr(service, "_configured_model", lambda: model)
     with TestClient(app, base_url="http://localhost:5173") as client:
         with client.websocket_connect("ws://localhost:5173" + URL + "/events", headers=HEADERS) as ws:
             ws.send_json(JOB)
@@ -95,7 +116,11 @@ def test_stream():
                 "text": "하이닉스 주봉 RSI 켜 줘",
                 "delegation_id": "one",
                 "repeat": False,
+                "action": {"type": "update_chart", "params": params},
             }
+
+            invoke.assert_awaited_once()
+            assert invoke.await_args.args[0][-1].content == "하이닉스 주봉 RSI 켜 줘"
 
 
 def test_session(monkeypatch):
