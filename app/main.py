@@ -3,9 +3,11 @@ from fastapi import FastAPI
 from app.common.config import Settings, configure_langsmith
 from app.common.schemas import AgentRequest, AgentResponse
 from app.orchestrator.service import orchestrate
+from app.speech.router import router as speech_router
 
 configure_langsmith(Settings())
 app = FastAPI(title="AI 서버")
+app.include_router(speech_router)
 
 
 @app.get("/health")

@@ -1,0 +1,101 @@
+"""로컬 Vite를 통해 세션을 열고, 오디오 대신 전사·위임 이벤트만 받는다."""
+
+import asyncio
+import re
+
+import httpx
+from fastapi import APIRouter, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import JSONResponse
+
+from app.speech import session
+from app.speech.stt import LiveEvent, Turns
+
+router = APIRouter(prefix="/__jay/voice", tags=["speech"])
+
+
+def local(connection: Request | WebSocket) -> bool:
+    host = connection.headers.get("host", "")
+    return bool(re.fullmatch(r"(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?", host))
+
+
+def reply(status: int, **data):
+    return JSONResponse(data, status_code=status, headers={"Cache-Control": "no-store"})
+
+
+@router.api_route("", methods=["GET", "POST"])
+async def voice(request: Request):
+    headers = request.headers
+    if not local(request) or headers.get("x-jay-voice") != "1":
+        return reply(403)
+    if request.method == "POST" and (
+        headers.get("origin") != "http://" + headers["host"]
+        or headers.get("content-type") != "application/sdp"
+    ):
+        return reply(403)
+    key = session.api_key()
+    if not key:
+        return reply(503, error="AI 서버에 OPENAI_API_KEY를 설정해 주세요.")
+    limit = session.limit_seconds()
+    if request.method == "GET":
+        return reply(200, limit=limit)
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > 65536:
+            return reply(413)
+        body.extend(chunk)
+    if not body.startswith(b"v=0") or b"m=audio " not in body:
+        return reply(400)
+    if session.opening.locked():
+        return reply(409, error="다른 음성 연결을 준비 중이에요.")
+    try:
+        async with session.opening, asyncio.timeout(25):
+            answer = await session.create_session(body.decode(), key)
+    except httpx.HTTPStatusError as exc:
+        code = exc.response.status_code
+        hints = {
+            401: "API 키를 확인해 주세요.",
+            403: "Live 사용 권한을 확인해 주세요.",
+            429: "잔액과 사용 한도를 확인해 주세요.",
+        }
+        return reply(502, error=f"GPT-Live {code} · " + hints.get(code, "세션 생성에 실패했어요."))
+    except (httpx.HTTPError, TimeoutError, ValueError, KeyError, TypeError):
+        return reply(502, error="GPT-Live에 연결하지 못했어요. 네트워크를 확인해 주세요.")
+    return reply(200, sdp=answer, limit=limit)
+
+
+@router.websocket("/events")
+async def events(ws: WebSocket):
+    if not local(ws) or ws.headers.get("origin") != "http://" + ws.headers["host"]:
+        await ws.close(code=1008)
+        return
+    await ws.accept()
+    turns = Turns()
+    clock = asyncio.get_running_loop().time
+    # 세션 연결 준비 시간 45초와 실제 시연 시간을 합한 상한.
+    expires = clock() + 45 + session.limit_seconds()
+    try:
+        while clock() < expires:
+            deadline = min(turns.deadline or expires, expires)
+            try:
+                async with asyncio.timeout_at(deadline):
+                    data = await ws.receive_text()
+            except TimeoutError:
+                if clock() >= expires:
+                    break
+                if message := turns.flush():
+                    await ws.send_json(message)
+                continue
+            if len(data) > 16384:
+                await ws.close(code=1009)
+                return
+            caption = turns.accept(LiveEvent.model_validate_json(data), clock())
+            if len(turns.text) > 8192 or len(turns.seen) > 10000:
+                await ws.close(code=1009)
+                return
+            if caption:
+                await ws.send_json({"type": "caption", "text": caption})
+        await ws.close()
+    except WebSocketDisconnect:
+        return
+    except (ValueError, KeyError):
+        await ws.close(code=1007)
