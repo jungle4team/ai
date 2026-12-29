@@ -7,6 +7,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
+    backend_base_url: str = "http://127.0.0.1:8080"
     openai_api_key: SecretStr | None = None
     openai_model: str = "gpt-5.4-mini"
 

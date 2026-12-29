@@ -19,7 +19,11 @@ def make_executor(
             return {"error": "허용되지 않은 도구입니다."}
 
         try:
-            result = await tool.ainvoke(args)
+            # 모델이 변경할 수 없는 실행 설정으로 원문을 전달한다.
+            config = None
+            if name == "open_order_review":
+                config = {"configurable": {"order_text": state["request"].text}}
+            result = await tool.ainvoke(args, config=config)
         except ToolException as exc:
             return {"clarification": str(exc)}
         except ValidationError:

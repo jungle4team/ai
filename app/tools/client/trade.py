@@ -1,15 +1,16 @@
 from typing import Literal
 
+from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import ToolException, tool
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.agents.trade.schemas import OrderIntent
 from app.common.schemas import ClientAction
 from app.tools.client import ClientToolResult
-from app.tools.stocks import DEMO_STOCKS, resolve_symbol
+from app.tools.stocks import matches_order_symbol, resolve_stock
 
 QUESTIONS = {
-    "symbol": "어떤 종목인가요? 시연 종목은 삼성전자와 SK하이닉스예요.",
+    "symbol": "어떤 종목인가요? 정확한 종목명이나 종목 코드를 말씀해 주세요.",
     "side": "매수와 매도 중 어느 쪽인가요?",
     "quantity": "몇 주인가요?",
     "order_type": "시장가와 지정가 중 어떤 방식인가요?",
@@ -28,13 +29,17 @@ class OpenOrderReviewArgs(BaseModel):
 
 
 @tool(args_schema=OpenOrderReviewArgs)
-def open_order_review(stock_name: str | None, **conditions) -> ClientToolResult:
+async def open_order_review(stock_name: str | None, config: RunnableConfig, **conditions) -> ClientToolResult:
     """매수·매도 조건을 추출해 주문 검토를 요청한다. 언급하지 않은 값은 null로 둔다."""
-    intent = OrderIntent(symbol=resolve_symbol(stock_name), **conditions)
+    stock = await resolve_stock(stock_name)
+    intent = OrderIntent(symbol=stock.symbol, **conditions)
     if missing := intent.missing_fields:
         raise ToolException(QUESTIONS[missing[0]])
 
-    name = DEMO_STOCKS[intent.symbol][0]
+    text = config.get("configurable", {}).get("order_text")
+    if text is not None and not matches_order_symbol(text, stock):
+        raise ToolException("종목 하나와 주문 조건을 다시 말씀해 주세요.")
+    name = stock.name
     side = "매수" if intent.side == "BUY" else "매도"
     price = "시장가" if intent.order_type == "MARKET" else f"주당 {intent.limit_price:,}원 지정가"
     return ClientToolResult(

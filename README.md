@@ -74,7 +74,7 @@ HTTP 요청 형식이 잘못되면 모델 호출 전에 422로 거부한다. API
 | --- | --- | --- | --- |
 | `CLIENT_TOOLS` | [open_order_review](app/tools/client/trade.py) | 종목 별칭을 코드로 바꾸고 주문 조건을 검증해 `action` 생성 | 기존 주문 검토 화면에서 수정과 최종 확인 진행 |
 | `CLIENT_TOOLS` | [update_chart](app/tools/client/chart.py) | 종목명·봉 주기·지표·이동평균선 검증 | 종목 매칭 후 현재 차트에 반영 |
-| `SERVER_TOOLS` | [lookup_symbol](app/tools/server/market.py) | 시연용 목록에서 삼성전자 또는 SK하이닉스 종목 코드를 조회해 `answer` 생성 | 답변 안내 |
+| `SERVER_TOOLS` | [lookup_symbol](app/tools/server/market.py) | 백엔드 종목 마스터에서 종목 코드를 조회해 `answer` 생성 | 답변 안내 |
 
 예를 들어 “하닉 종목 코드 알려줘”는 아래 응답으로 끝난다.
 
@@ -86,6 +86,11 @@ HTTP 요청 형식이 잘못되면 모델 호출 전에 422로 거부한다. API
   "action": null
 }
 ```
+
+종목 조회와 주문 검토에는 종목 마스터를 적재한 Spring 백엔드가 필요하다(비 demo 프로필).
+`BACKEND_BASE_URL` 기본값은 로컬에서 `http://127.0.0.1:8080`, Compose에서 `http://host.docker.internal:8080`이다.
+`GET /api/stocks?query=...`에서 이름·코드가 정확히 일치하는 한 종목만 확정한다.
+삼전·하닉·하이닉스는 정식 명칭으로 조회한다. 부분 일치하면 최대 세 후보를 안내한다.
 
 ## 1차 시연 · 테스트 주문서와 종목 코드 조회
 
@@ -241,7 +246,7 @@ AI 저장소의 .env에 OPENAI_API_KEY와 MAX_SESSION_SECONDS(기본 120, 범위
 **주문 검토 화면 연동 제안 · [프론트 #52](https://github.com/jungle4team/frontend/issues/52)**
 
 - 같은 `command`의 `text`와 `action.params`를 나란히 표시한다. `text`는 차트 용어 등 일부 표기를 정리한 최종 전사 문장이다.
-  예를 들어 “삼전 말고 하이닉스”에서 잘못 추출한 삼성전자도 형식 검사를 통과할 수 있다.
+  전사에서 확인한 종목이 없거나 여러 개이거나 추출 결과와 다르면 초안을 보내지 않는다. 음성 자체가 잘못 전사될 수 있으므로 화면에서 다시 확인한다.
 - 사용자가 종목명·코드, 매수·매도, 수량, 주당 지정가와 예상 금액을 직접 대조하고 수정하거나 취소할 수 있게 한다.
   기존에 작성 중인 주문을 덮어쓰지 않고 실제로 검토 창이 열린 뒤에만 그 결과를 안내한다.
 - 가상·실전 모드와 계좌를 표시한다. 조건이나 계좌가 바뀌면 초안을 다시 검토한다.
