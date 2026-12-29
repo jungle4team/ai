@@ -13,6 +13,7 @@ RUN uv sync --locked --no-cache && chown developer:developer /workspace
 
 COPY app ./app
 COPY tests ./tests
+COPY docs/document-pipeline-v1 ./docs/document-pipeline-v1
 USER developer
 
 EXPOSE 8000
