@@ -256,3 +256,53 @@ AI 저장소의 .env에 OPENAI_API_KEY와 MAX_SESSION_SECONDS(기본 120, 범위
 
 stock_name과 frame이 null이면 기존 값을 유지한다. clear_all을 먼저 적용하고 지표를 켜거나 끈다.
 이동평균 기간은 2~400일, 최대 5개이며 ma_mode로 add, remove, replace를 지원한다.
+
+## 뉴스·OpenDART 공시 정규화
+
+백엔드는 `POST /internal/v1/documents/normalize`에 [v1 계약 4절](docs/document-pipeline-v1/README.md)의
+`request` 한 건을 전송한다. 응답의 `schema_version`, `request_id`, `raw_ref`, `normalizer_version`을
+요청과 대조한다. 현재 정제 규칙은 `norm-1`이며 요청한 버전 문자열은 그대로 반환한다.
+Kafka 소비, 저장과 재시도는 백엔드에서 맡는다. 이 API는 외부 모델을 호출하지 않는다.
+
+저장소 루트에서 합성 ZIP으로 실행한다. 실제 연동 시 `DART_ARCHIVE_ROOT`에 수집기 아카이브를
+읽기 전용으로 마운트한다. 뉴스만 처리하면 이 환경변수가 필요 없다.
+
+```bash
+uv sync --locked
+DART_ARCHIVE_ROOT="$PWD/docs/document-pipeline-v1/dart" \
+  uv run uvicorn app.main:app --host 127.0.0.1 --port 18080
+```
+
+다른 터미널에서 뉴스와 공시를 한 건씩 전송한다. 아래 명령은 네 건 모두
+[예시](docs/document-pipeline-v1/examples.json)의 전체 응답과 일치하면 각각 true를 출력한다.
+
+```bash
+set -o pipefail
+samples=docs/document-pipeline-v1/examples.json
+for key in news_live news_initial dart_original dart_correction; do
+  jq -c --arg k "$key" '.[$k].request' "$samples" |
+    curl -fsS -H 'Content-Type: application/json' --data-binary @- \
+      http://127.0.0.1:18080/internal/v1/documents/normalize |
+    jq -e --arg k "$key" --slurpfile cases "$samples" '. == $cases[0][$k].response' || break
+done
+```
+
+- [라우터](app/news/router.py)가 [DTO](app/news/schemas.py)로 문서 종류와 입력을 검증한다.
+  잘못된 입력은 422다. 요청 ID가 없거나 UUID 형식이 잘못된 경우에만 오류용 UUID를 발급한다.
+- [뉴스](app/news/article.py)는 원본 HTML의 코드 포인트 위치를 추적한다. `content[start:end]`로
+  확인하며 인라인 태그와 엔티티가 포함될 수 있다. Java에서는 `offsetByCodePoints`로 변환한다.
+  기업 후보는 본문에 나온 기업명 접미사로 찾으므로 누락과 오탐이 가능하다. 종목을 확정하지 않는다.
+- [공시 파일](app/news/archive.py)은 접수일과 접수번호에 맞는 경로만 열고 심볼릭 링크를 거부한다.
+  ZIP 크기와 SHA-256, 접수번호 XML의 CRC를 검사한다. 파일 접근 지연과 루트 미설정은 503
+  (`retryable=true`), 손상·지원하지 않는 형식·빈 본문은 422 (`retryable=false`)다.
+- [공시 파서](app/news/disclosure.py)는 DOCUMENT/BODY 아래의 P와 TABLE을 문서 순서로 읽는다.
+  표 바로 앞의 단위 문구와 표 제목을 결합한다. DTD를 차단하며 ZIP과 XML은 각각 최대 64 MiB,
+  표는 최대 100만 칸, 본문 탐색 깊이는 100단계로 제한한다. 기업명이 확인되는 첫 블록을 후보 근거로 쓴다.
+  정정 대상 접수번호가 불명확하면 원공시 ID와 근거 인덱스를 null로 둔다.
+- [본문 해시](app/news/common.py)가 같아도 출처와 문단 위치는 각 요청의 원본에 연결한다.
+  매체·URL·발행 시각은 백엔드가 `raw_ref`로 원문에서 조회한다.
+
+```bash
+uv run pytest -q tests/test_documents.py
+uv run ruff check . && uv run ruff format --check . && uv run pytest -q
+```
