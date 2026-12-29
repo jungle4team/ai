@@ -32,6 +32,7 @@ class ProcessingError(Exception):
 
     def __init__(self, code: str, message: str, *, retryable: bool = False, retry_after: float = 0):
         super().__init__(message)
+        self.attempts = 1
         self.code = code
         self.retryable = retryable
         self.retry_after = retry_after
