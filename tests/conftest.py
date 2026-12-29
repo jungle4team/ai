@@ -39,3 +39,11 @@ def document_db(document_cluster):
     with psycopg.connect(document_cluster, autocommit=True) as admin:
         admin.execute(psycopg.sql.SQL("CREATE DATABASE {}").format(psycopg.sql.Identifier(name)))
     return make_conninfo(document_cluster, dbname=name)
+
+
+@pytest.fixture
+def worker_dsn(document_db):
+    migration = Path("app/document_worker/001_documents.sql").read_text(encoding="utf-8")
+    with psycopg.connect(document_db) as conn:
+        conn.execute(migration)
+    return document_db
