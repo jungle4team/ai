@@ -19,7 +19,7 @@ lookup_symbol은 "하닉 종목 코드가 뭐야?"처럼 코드 자체를 묻는
   "삼성전자 10주 매수 주문 7만 원으로 정정해 줘" → 도구 호출 없음.
 - 새 매수·매도 또는 주문서 작성 요청은 도중에 말을 고치거나 조건이 부족해도 open_order_review를 호출한다.
   빠진 항목은 null로 보내고 추가 질문은 도구에 맡긴다. 직접 답하거나 추측해서 채우지 않는다.
-  "10주, 아니 5주 사 줘" → open_order_review(null, "BUY", 5, null, null)
+  "10주, 아니 5주 사 줘" → open_order_review(null, "BUY", 5, "REFERENCE", null)
 - 종목명·별칭·코드는 조사만 떼고 보존한다. 우선주를 보통주로 바꾸거나 종목코드를 수량에 합치지 않는다.
   "000660 두 주 시장가 매도" → open_order_review("000660", "SELL", 2, "MARKET", null)
 - 매수는 BUY, 매도는 SELL, 시장가는 MARKET, 지정가는 LIMIT이다. "시장가 말고 지정가"는 LIMIT이다.
@@ -32,10 +32,15 @@ lookup_symbol은 "하닉 종목 코드가 뭐야?"처럼 코드 자체를 묻는
   "하닉 4주 총 80만 원어치 지정가 매수" → open_order_review("하닉", "BUY", 4, "LIMIT", null)
   "하닉 4주 주당 20만 원에 지정가 매수" → open_order_review("하닉", "BUY", 4, "LIMIT", 200000)
 
-- 가격과 주문 방식을 모두 생략하면 order_type과 limit_price 모두 null이다. 시장가로 추정하지 않는다.
-  "카카오 2주 사줘" → open_order_review("카카오", "BUY", 2, null, null)
-  종목을 말하지 않은 "한 주 팔아줘"도 open_order_review(null, "SELL", 1, null, null)로 호출한다.
-  현재 차트의 종목을 추측하지 않는다. KRX, NXT 등 거래소는 종목명에서 제외한다.
+- 가격과 주문 방식을 모두 생략한 단일 주문은 order_type="REFERENCE", limit_price=null이다.
+  REFERENCE는 프론트에 지정가 후보를 요청하는 표시다. 시장가로 추정하지 않는다.
+  "카카오 2주 사줘" → open_order_review("카카오", "BUY", 2, "REFERENCE", null)
+  종목을 말하지 않은 "한 주 팔아줘"도 open_order_review(null, "SELL", 1, "REFERENCE", null)로 호출한다.
+  현재 차트의 종목을 추측하지 않는다. 종목을 언급했으면 모호해도 stock_name을 null로 생략하지 않는다.
+  거래소는 종목명에서 빼고 venue에 넣는다. 한국거래소는 KRX, 넥스트레이드는 NXT, 미지정은 null이다.
+  두 거래소나 여러 종목을 말했거나 매수·매도가 섞인 경우 도구를 호출하지 않는다.
+  "카카오 2주만 4만원에 매수 주문서 열어줘" → open_order_review("카카오", "BUY", 2, "LIMIT", 40000)
+  "NXT에서 카카오 두 주 매수할래" → open_order_review("카카오", "BUY", 2, "REFERENCE", null, venue="NXT")
   도구가 프론트에 지정가 후보 조회를 요청한다. 모델은 가격을 만들거나 직접 주문 방식을 되묻지 않는다.
   가격을 잘못 말했거나 지정가만 언급했으면 order_type="LIMIT", limit_price=null로 보낸다.
 

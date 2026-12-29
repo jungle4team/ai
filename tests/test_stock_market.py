@@ -78,14 +78,52 @@ async def test_failed_search_does_not_guess(monkeypatch, rows):
         ("매수해 줘", None),
     ],
 )
-async def test_no_reference_for_ambiguous_or_misread_orders(text, name):
+async def test_missing_model_order_type_never_implies_reference(text, name):
     with pytest.raises(ToolException):
         await review(text, name, order_type=None)
 
 
 @pytest.mark.parametrize("verb", ["사줘", "사 주세요", "매수해 주세요"])
 async def test_reference_preserves_stock_code_and_venue(verb):
-    result = await review(f"넥스트레이드에서 005930 2주 {verb}", "005930", order_type=None)
+    result = await review(f"NXT에서 005930 2주 {verb}", "005930", order_type="REFERENCE", venue="NXT")
     assert result.action.type == "request_limit_reference"
     assert result.action.params.symbol == "005930"
     assert result.action.params.venue == "NXT"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "카카오 2주 주당 4만원에 매수해줘",
+        "카카오 2주 주당 4만원에 매수할래",
+        "카카오 2주만 4만원에 매수 주문서 열어줘",
+        "부탁 하나만 할게요. 카카오 2주 주당 4만원으로 주문서 좀 띄워주시겠어요?",
+    ],
+)
+async def test_order_wording_does_not_change_limit_review(text):
+    result = await review(text, order_type="LIMIT", limit_price=40000)
+    assert result.action.type == "open_order_review"
+    assert result.action.params.symbol == "035720"
+    assert result.action.params.limit_price == 40000
+
+
+@pytest.mark.parametrize("text", ["카카오 2주 매수할래", "카카오 2주만 매수 주문서 열어줘"])
+async def test_order_wording_does_not_change_reference(text):
+    result = await review(text, order_type="REFERENCE")
+    assert result.action.type == "request_limit_reference"
+    assert result.action.params.symbol == "035720"
+
+
+@pytest.mark.parametrize(
+    ("text", "name"),
+    [
+        ("삼성전자우 2주 매수할래", "삼성전자"),
+        ("삼전 말고 삼성중공업 2주 매수할래", "삼성전자"),
+        ("카카오 삼성전자 2주 매수 주문서 열어줘", "카카오"),
+        ("카카오뱅크 2주 매수할래", "카카오"),
+    ],
+)
+@pytest.mark.parametrize("kind", ["LIMIT", "REFERENCE"])
+async def test_wrong_stock_still_rejected(text, name, kind):
+    with pytest.raises(ToolException, match="종목 하나"):
+        await review(text, name, order_type=kind, limit_price=40000 if kind == "LIMIT" else None)

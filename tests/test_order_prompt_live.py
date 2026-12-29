@@ -44,12 +44,14 @@ async def test_existing_order_change_skips_tools(ask, text):
     assert response.status == "needs_clarification" and response.action is None
 
 
-async def test_corrected_quantity_does_not_fill_missing_fields(ask):
+async def test_corrected_quantity_uses_current_chart(ask):
     call, response = await ask("10주, 아니 5주 사 줘")
     assert call["name"] == "open_order_review"
-    assert call["args"] == dict(stock_name=None, side="BUY", quantity=5, order_type=None, limit_price=None)
-    assert response.status == "needs_clarification" and response.action is None
-    assert "수량" in response.answer
+    assert call["args"] == dict(
+        stock_name=None, side="BUY", quantity=5, order_type="REFERENCE", limit_price=None, venue=None
+    )
+    assert response.action.type == "request_limit_reference"
+    assert response.action.params.symbol_source == "CURRENT_CHART"
 
 
 @pytest.mark.parametrize(
@@ -70,7 +72,12 @@ async def test_new_order_values(ask, conditions, quantity, price):
     call, response = await ask(f"삼성전자 {conditions}에 지정가로 매수해 줘")
     assert call["name"] == "open_order_review"
     assert call["args"] == dict(
-        stock_name="삼성전자", side="BUY", quantity=quantity, order_type="LIMIT", limit_price=price
+        stock_name="삼성전자",
+        side="BUY",
+        quantity=quantity,
+        order_type="LIMIT",
+        limit_price=price,
+        venue=None,
     )
     if quantity is None or price is None:
         assert response.status == "needs_clarification" and response.action is None
@@ -79,3 +86,12 @@ async def test_new_order_values(ask, conditions, quantity, price):
         assert response.status == "success" and response.action.type == "open_order_review"
         assert response.action.params.quantity == quantity
         assert response.action.params.limit_price == price
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["카카오 2주 사지 마", "2주 사줘 아니 취소", "2주 매수하고 2주 매도", "카카오랑 네이버 2주 매수할래"],
+)
+async def test_non_orders_and_compound_orders_are_not_sent_to_frontend(ask, text):
+    _, response = await ask(text)
+    assert response.action is None

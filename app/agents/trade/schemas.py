@@ -1,6 +1,15 @@
-from typing import Literal, Self
+from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, PositiveInt, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, PositiveInt, model_validator
+
+
+def validate_symbol(value: str) -> str:
+    if len(value) != 6 or not value.isascii() or not value.isalnum() or value != value.upper():
+        raise ValueError("종목 코드는 영문 대문자와 숫자 6자리여야 합니다.")
+    return value
+
+
+StockSymbol = Annotated[str, AfterValidator(validate_symbol)]
 
 
 class OrderIntent(BaseModel):
@@ -8,7 +17,7 @@ class OrderIntent(BaseModel):
 
     model_config = ConfigDict(strict=True, extra="forbid", frozen=True)
 
-    symbol: str | None = Field(default=None, pattern=r"^[0-9A-Z]{6}$")
+    symbol: StockSymbol | None = None
     side: Literal["BUY", "SELL"] | None = None
     quantity: PositiveInt | None = None  # 주
     order_type: Literal["LIMIT", "MARKET"] | None = None
@@ -35,7 +44,7 @@ class LimitReference(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid", frozen=True)
 
     symbol_source: Literal["EXPLICIT", "CURRENT_CHART"]
-    symbol: str | None = Field(pattern=r"^[0-9A-Z]{6}$")
+    symbol: StockSymbol | None
     side: Literal["BUY", "SELL"]
     quantity: PositiveInt
     venue: Literal["KRX", "NXT"] | None

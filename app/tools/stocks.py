@@ -1,9 +1,8 @@
-import re
-
 from httpx import AsyncClient, HTTPError
 from langchain_core.tools import ToolException
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
+from app.agents.trade.schemas import StockSymbol
 from app.common.config import Settings
 
 # 별칭은 검색어만 보정한다. 종목 코드와 활성 여부는 백엔드에서 확인한다.
@@ -13,7 +12,7 @@ ALIASES = {"삼전": "삼성전자", "하닉": "SK하이닉스", "하이닉스":
 class Stock(BaseModel):
     model_config = ConfigDict(strict=True, str_strip_whitespace=True)
 
-    symbol: str = Field(pattern=r"^[0-9A-Z]{6}$")
+    symbol: StockSymbol
     name: str = Field(min_length=1)
 
 
@@ -31,7 +30,7 @@ async def market_data(path: str, **params: str) -> object:
         return response.json()["data"]
 
 
-async def resolve_stock(stock_name: str | None) -> Stock:
+async def resolve_stock(stock_name: str | None, *, order_text: str | None = None) -> Stock:
     term = normalize(stock_name or "")
     if not term or len(term) > 100:
         raise ToolException("어떤 종목인가요? 정확한 종목명이나 종목 코드를 말씀해 주세요.")
@@ -44,39 +43,42 @@ async def resolve_stock(stock_name: str | None) -> Stock:
 
     exact = [s for s in candidates if query in (s.symbol, normalize(s.name))]
     if len(exact) == 1:
-        return exact[0]
+        stock = exact[0]
+        if order_text is not None:
+            check_mentioned_stock(order_text, stock, candidates)
+        return stock
     if not candidates:
         raise ToolException("일치하는 종목이 없어요. 종목명이나 종목 코드를 확인해 주세요.")
     options = ", ".join(s.name for s in (exact or candidates)[:3])
     raise ToolException(f"어떤 종목인가요? {options} 등에서 정확한 종목명이나 코드를 말씀해 주세요.")
 
 
-# 종목을 제거하고 남은 발화에 다른 이름이나 코드가 있으면 검토를 보류한다.
-_ORDER_WORDS = re.compile(
-    r"시장가|지정가|아니|말고|주당|한주에|주식|주문서?|매수|매도|매입|처분|구매|판매|"
-    r"사줘|사주세요|사줄래|사려고|살래|살게|팔아주세요|팔아줘|팔아줄래|"
-    r"사자|사고싶어|팔아|팔자|팔고싶어|해|줘|주세요|부탁|할게|요|지금|바로|작성|만들어|초안|준비|"
-    r"으로|로|을|를|에|씩|좀|만|원|주|[.,!?₩+-]"
-)
-_NUMBER = re.compile(r"[0-9,.영공일이삼사오육칠팔구십백천만억한두세네다섯여섯일곱여덟아홉열]+(?=주|원)")
-
-
-def without_stock(text: str, stock: Stock) -> str | None:
-    """원문에서 종목명·별칭·코드가 하나만 확인되면 이를 제외한 조건을 반환한다."""
+def check_mentioned_stock(text: str, stock: Stock, candidates: list[Stock]) -> None:
+    """원문에서 종목만 대조한다. 주문 표현과 어미는 모델이 해석한다."""
     name = normalize(stock.name)
-    names = {name} | {key for key, target in ALIASES.items() if target == name}
-    # 코드 뒤에 공백으로 구분된 수량이 올 수 있어 공백 제거 전에 확인한다.
-    code = rf"(?<![0-9A-Z]){stock.symbol}(?![0-9A-Z])"
-    remaining, count = re.subn(code, " ", text.upper())
-    if re.search(r"(?<![0-9A-Z])[0-9]{6}(?![0-9A-Z]|\s*(?:주|원|만|천))", remaining):
-        return None
-    remaining = normalize(remaining)
-    if not count:
-        pattern = "|".join(re.escape(n) for n in sorted(names, key=len, reverse=True))
-        remaining, count = re.subn(pattern, "", remaining)
-    return remaining if count == 1 else None
+    spoken = normalize(text)
+    names = {name} | {alias for alias, target in ALIASES.items() if target == name}
+    other_names = {normalize(row.name) for row in candidates if row.symbol != stock.symbol}
+    other_names.update(key for key, target in ALIASES.items() if target != name)
+    other_names.update(target for target in ALIASES.values() if target != name)
 
-
-def matches_order_symbol(text: str, stock: Stock) -> bool:
-    remaining = without_stock(text, stock)
-    return remaining is not None and not _ORDER_WORDS.sub("", _NUMBER.sub("", remaining))
+    # 알려진 다른 종목이나 더 긴 종목명(우선주 등)이 함께 보이면 한 종목으로 확정하지 않는다.
+    error = "종목 하나와 주문 조건을 다시 말씀해 주세요."
+    if any(other in spoken and other not in name for other in other_names):
+        raise ToolException(error)
+    # 모델이 사용자가 제외한 종목을 선택했거나 우선주를 보통주로 축약한 경우.
+    if any(word + suffix in spoken for word in names for suffix in ("우", "말고")):
+        raise ToolException(error)
+    tokens = text.upper().split()
+    for index, token in enumerate(tokens):
+        if token == stock.symbol or len(token) != 6 or not token.isascii() or not token.isdigit():
+            continue
+        if index + 1 < len(tokens) and tokens[index + 1].startswith(("원", "주")):
+            continue
+        raise ToolException(error)
+    if any(word in spoken for word in names):
+        return
+    # 긴 숫자 안의 여섯 자리는 종목 코드로 인정하지 않는다.
+    before, found, after = text.upper().partition(stock.symbol)
+    if not found or any(c.isascii() and c.isalnum() for c in (before[-1:], after[:1])):
+        raise ToolException(error)

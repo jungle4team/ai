@@ -412,7 +412,14 @@ def test_price_omission_matches_voice_and_text(
 ):
     client, ws, invoke = voice_client
     invoke.return_value = order_call(
-        dict(stock_name=name, side=side, quantity=quantity, order_type=None, limit_price=None)
+        dict(
+            stock_name=name,
+            side=side,
+            quantity=quantity,
+            order_type="REFERENCE",
+            limit_price=None,
+            venue=venue,
+        )
     )
     typed = client.post(
         "/agent/requests", json={"request_id": "typed", "conversation_id": "conv", "text": text}

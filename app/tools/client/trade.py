@@ -7,14 +7,13 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.agents.trade.schemas import LimitReference, OrderIntent
 from app.common.schemas import ClientAction
 from app.tools.client import ClientToolResult
-from app.tools.client.reference import reference_venue
-from app.tools.stocks import matches_order_symbol, resolve_stock
+from app.tools.stocks import resolve_stock
 
 QUESTIONS = {
     "symbol": "어떤 종목인가요? 정확한 종목명이나 종목 코드를 말씀해 주세요.",
     "side": "매수와 매도 중 어느 쪽인가요?",
     "quantity": "몇 주인가요?",
-    "order_type": "말씀하신 주당 가격을 확인해 주세요.",
+    "order_type": "주문 조건을 확인해 주세요.",
     "limit_price": "지정가를 주당 얼마로 할까요?",
 }
 
@@ -25,17 +24,27 @@ class OpenOrderReviewArgs(BaseModel):
     stock_name: str | None = Field(description="발화에 나온 종목명이나 별칭 그대로. 코드를 추측하지 않는다.")
     side: Literal["BUY", "SELL"] | None
     quantity: int | None = Field(description="명시한 주 수. 금액이나 비율로부터 추정하지 않는다.")
-    order_type: Literal["LIMIT", "MARKET"] | None
+    order_type: Literal["LIMIT", "MARKET", "REFERENCE"] | None = Field(
+        description="가격과 주문 방식을 모두 생략한 단일 주문만 REFERENCE. 해석 불가 시 null."
+    )
     limit_price: int | None = Field(description="지정가 주문의 주당 가격(원). 시장가라면 null.")
+    venue: Literal["KRX", "NXT"] | None = Field(default=None, description="명시한 거래소. 미지정은 null.")
 
 
 @tool(args_schema=OpenOrderReviewArgs)
-async def open_order_review(stock_name: str | None, config: RunnableConfig, **conditions) -> ClientToolResult:
+async def open_order_review(
+    stock_name: str | None, config: RunnableConfig, venue: Literal["KRX", "NXT"] | None = None, **conditions
+) -> ClientToolResult:
     """매수·매도 조건을 추출해 주문 검토를 요청한다. 언급하지 않은 값은 null로 둔다."""
     text = config.get("configurable", {}).get("order_text")
-    stock = await resolve_stock(stock_name) if stock_name is not None else None
+    stock = await resolve_stock(stock_name, order_text=text) if stock_name is not None else None
+    reference = conditions["order_type"] == "REFERENCE"
+    if reference:
+        conditions["order_type"] = None
     intent = OrderIntent(symbol=stock.symbol if stock else None, **conditions)
-    if intent.order_type is None and intent.limit_price is None:
+    if reference:
+        if intent.limit_price is not None:
+            raise ToolException(QUESTIONS["limit_price"])
         if not intent.side:
             raise ToolException(QUESTIONS["side"])
         if not intent.quantity:
@@ -45,7 +54,7 @@ async def open_order_review(stock_name: str | None, config: RunnableConfig, **co
             symbol=intent.symbol,
             side=intent.side,
             quantity=intent.quantity,
-            venue=reference_venue(text or "", stock, intent.side, intent.quantity),
+            venue=venue,
         )
         name = stock.name if stock else "현재 차트 종목"
         side = "매수" if intent.side == "BUY" else "매도"
@@ -59,8 +68,6 @@ async def open_order_review(stock_name: str | None, config: RunnableConfig, **co
     if missing := intent.missing_fields:
         raise ToolException(QUESTIONS[missing[0]])
 
-    if text is not None and not matches_order_symbol(text, stock):
-        raise ToolException("종목 하나와 주문 조건을 다시 말씀해 주세요.")
     name = stock.name
     side = "매수" if intent.side == "BUY" else "매도"
     price = "시장가" if intent.order_type == "MARKET" else f"주당 {intent.limit_price:,}원 지정가"
