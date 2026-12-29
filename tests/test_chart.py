@@ -45,15 +45,19 @@ def test_action_type_and_params_must_match():
         ClientAction(type="open_order_review", params=action.params)
 
 
-def test_voice_filters_other_actions_and_reuses_conversation(monkeypatch):
+def test_voice_filters_market_orders_and_reuses_conversation(monkeypatch):
     from app.tools.client.trade import open_order_review
 
     order = open_order_review.invoke(
         dict(stock_name="삼전", side="BUY", quantity=1, order_type="MARKET", limit_price=None)
     )
-    mock = AsyncMock(
-        return_value=AgentResponse(request_id="1", status="success", action=order.action, answer="주문")
-    )
+
+    async def market(request):
+        return AgentResponse(
+            request_id=request.request_id, status="success", action=order.action, answer="주문"
+        )
+
+    mock = AsyncMock(side_effect=market)
     monkeypatch.setattr(commands, "orchestrate", mock)
     with TestClient(app) as client, client.websocket_connect(WS, headers={"origin": ORIGIN}) as ws:
         for n, text in enumerate(["삼전 사 줘", "다시 말해 줘", "일봉으로"]):
@@ -63,7 +67,13 @@ def test_voice_filters_other_actions_and_reuses_conversation(monkeypatch):
             )
             assert ws.receive_json()["type"] == "caption"
             message = ws.receive_json()
-            assert "action" not in message
+            if n != 1:
+                assert message["type"] == "request_started"
+                request_id = message["request_id"]
+                message = ws.receive_json()
+                assert message["request_id"] == request_id
+                assert message["status"] == "needs_clarification"
+            assert message.get("action") is None
             assert message["repeat"] == (n == 1)
     a, b = [call.args[0] for call in mock.await_args_list]
     assert a.request_id != b.request_id
@@ -88,10 +98,13 @@ def test_stop_cancels_pending_model(monkeypatch):
         ws.send_json({"type": "session.input_transcript.delta", "delta": "주봉 보여줘"})
         ws.send_json({"type": "session.delegation.created", "delegation": {"target": "client", "id": "x"}})
         assert ws.receive_json()["type"] == "caption"
+        registration = ws.receive_json()
+        assert registration["type"] == "request_started"
         assert started.wait(3)
         ws.send_json({"type": "session.input_transcript.delta", "delta": "응"})
         assert ws.receive_json()["text"] == "응"
         assert not cancelled.is_set()
         ws.send_json({"type": "session.input_transcript.delta", "delta": "잠깐만"})
+        assert ws.receive_json() == {"type": "request_cancelled", "request_id": registration["request_id"]}
         assert ws.receive_json()["type"] == "caption"
         assert cancelled.wait(1)

@@ -111,8 +111,13 @@ def test_stream(monkeypatch):
             ws.send_json(delta("알 에스 아이 켜 줘", 1600))
             ws.send_json(JOB)
             assert ws.receive_json()["type"] == "caption"
+            started = ws.receive_json()
+            assert started["type"] == "request_started"
             assert ws.receive_json() == {
                 "type": "command",
+                "request_id": started["request_id"],
+                "status": "success",
+                "answer": "차트 변경 요청을 준비했어요.",
                 "text": "하이닉스 주봉 RSI 켜 줘",
                 "delegation_id": "one",
                 "repeat": False,
