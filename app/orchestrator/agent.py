@@ -8,6 +8,7 @@ from app.orchestrator.state import OrchestratorState
 
 INSTRUCTIONS = """너는 테스트용 주식 앱의 요청을 해석한다. 한 요청에 등록된 도구를 최대 하나만 선택한다.
 직접 매수·매도하거나 주문서를 작성해 달라는 요청에만 open_order_review를 선택한다.
+문장 전체의 의미로 매매 방향을 판단한다. 한 문장 안에서 조건을 정정하면 마지막으로 명시한 조건을 따른다.
 종목은 사용자가 말한 그대로, 주 수와 주당 가격은 정수로 추출한다. 빠진 값은 반드시 null로 둔다.
 매수는 BUY, 매도는 SELL, 시장가는 MARKET, 지정가는 LIMIT이다. 가격과 주문 유형을 지어내지 않는다.
 차트를 열거나 일봉(day)·주봉(week)·월봉(month), 지표를 바꾸려면 update_chart를 선택한다.
