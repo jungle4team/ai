@@ -311,6 +311,8 @@ def test_voice_review_matches_text(voice_client, text, args, symbol):
     ("text", "args", "status", "hint"),
     [
         ("삼전 지정가 7만원 매수", {"quantity": None}, "needs_clarification", "몇 주"),
+        ("삼전 1.5주 지정가 7만 원 매수", {"quantity": None}, "needs_clarification", "몇 주"),
+        ("삼전 10주 주당 -7만 원 지정가 매수", {"limit_price": None}, "needs_clarification", "주당"),
         ("삼성 10주 지정가 7만원 매수", {"stock_name": "삼성"}, "needs_clarification", "종목"),
         ("삼전 10주 지정가 매수", {"limit_price": None}, "needs_clarification", "주당"),
         ("삼전 10주 주당 7만 원 지정가", {"side": None}, "needs_clarification", "매수"),
@@ -321,6 +323,7 @@ def test_voice_review_matches_text(voice_client, text, args, symbol):
             "needs_clarification",
             "지정가",
         ),
+        # 아래는 모델 해석과 별개로 잘못된 도구 인자를 직접 주입해 서버의 검증을 확인한다.
         ("삼전 0주 지정가 7만 원 매수", {"quantity": 0}, "error", "입력값"),
         ("삼전 1.5주 지정가 7만 원 매수", {"quantity": 1.5}, "error", "입력값"),
         ("삼전 10주 지정가 0원 매수", {"limit_price": 0}, "error", "입력값"),
