@@ -397,3 +397,40 @@ def test_repeat_before_flush_skips_order(voice_client, suffix):
     result = ws.receive_json()
     assert result["repeat"] and "action" not in result and "request_id" not in result
     invoke.assert_not_awaited()
+
+
+@pytest.mark.parametrize("delay", [0.3, 1.8, None])
+def test_delegation_timing_does_not_drop_or_duplicate_request(delay):
+    turns = Turns()
+    turns.accept(LiveEvent(**delta(BUY, 1000)), 0)
+    messages = []
+    if delay is not None:
+        if delay > turns.deadline:
+            messages.append(turns.flush())
+        turns.accept(LiveEvent(**JOB), delay)
+    messages.append(turns.flush())
+    assert [m["text"] for m in messages if m and m["type"] == "command"] == [BUY]
+
+
+@pytest.mark.parametrize("text, tool", [("삼성전자 차트", "update_chart"), (BUY, "open_order_review")])
+def test_transcript_without_delegation(voice_client, text, tool):
+    from langchain_core.messages import AIMessage
+
+    _, ws, invoke = voice_client
+    chart = dict(
+        stock_name="삼성전자", frame=None, enable=[], disable=[], clear_all=False, ma_mode=None, periods=[]
+    )
+    params = chart if tool == "update_chart" else BUY_ARGS
+    invoke.return_value = AIMessage(content="", tool_calls=[{"name": tool, "args": params, "id": "c1"}])
+    ws.send_json(delta(text, 1000))
+    assert ws.receive_json() == {"type": "caption", "text": text}
+    started = ws.receive_json()
+    assert started["type"] == "request_started"
+    assert started["delegation_id"] is None
+    result = ws.receive_json()
+    assert result["type"] == "command"
+    assert result["request_id"] == started["request_id"]
+    assert result["status"] == "success"
+    assert result["action"]["type"] == tool
+    invoke.assert_awaited_once()
+    assert invoke.await_args.args[0][-1].content == text

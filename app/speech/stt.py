@@ -28,11 +28,6 @@ REPEAT = re.compile(
     r"(?:잠깐만?|아니요?|방금(?:거|꺼|답변)?)?(?:다시(?:한번)?|한번더)"
     r"(?:말(?:씀)?해|읽어|들려|알려|듣기)(?:봐|줘요?|주세요|줄래요?)?$"
 )
-COMMAND = re.compile(
-    r"보여|바꿔|열어|띄워|켜|꺼|넣어|추가|빼줘|설정해|말고|아니|정정할게|"
-    r"(?:[일주월]봉|일선|RSI|MACD|알에스아이|맥디)(?:으로|로)?$",
-    re.I,
-)
 LISTENING = "듣고 있어요. 이어서 말씀하세요."
 
 
@@ -146,6 +141,5 @@ class Turns:
         suffix = REPEAT.search(said)
         command = said[: suffix.start()] if suffix else said
         repeat = bool(suffix and (not command or said.endswith("듣기")))
-        if job or repeat or COMMAND.search(command):
-            return {"type": "command", "text": normalize(request), "delegation_id": job, "repeat": repeat}
-        return None
+        # 위임이 늦거나 없어도 확정된 발화의 의도는 공통 에이전트가 판단한다.
+        return {"type": "command", "text": normalize(request), "delegation_id": job, "repeat": repeat}

@@ -1,6 +1,7 @@
 """로컬 Vite를 통해 세션을 열고, 오디오 대신 전사·위임 이벤트만 받는다."""
 
 import asyncio
+import logging
 import re
 from uuid import uuid4
 
@@ -13,6 +14,7 @@ from app.speech.commands import process_command
 from app.speech.stt import LiveEvent, Turns, backchannel
 
 router = APIRouter(prefix="/__jay/voice", tags=["speech"])
+logger = logging.getLogger("uvicorn.error")
 
 
 def local(connection: Request | WebSocket) -> bool:
@@ -103,16 +105,29 @@ async def events(ws: WebSocket):
                         pending.cancel()
                         await asyncio.gather(pending, return_exceptions=True)
                         pending = None
+                        logger.info("voice request_cancelled id=%s", request_id)
                         await ws.send_json({"type": "request_cancelled", "request_id": request_id})
                     await ws.send_json({"type": "caption", "text": caption})
                 incoming = asyncio.create_task(ws.receive_text())
             if pending and pending in done:
-                await ws.send_json(pending.result())
+                result = pending.result()
+                await ws.send_json(result)
+                logger.info(
+                    "voice command id=%s status=%s action=%s",
+                    request_id,
+                    result.get("status"),
+                    (result.get("action") or {}).get("type"),
+                )
                 pending = None
             if turns.deadline is not None and clock() >= turns.deadline:
                 message = turns.flush()
                 if message and message["type"] == "command" and not message["repeat"]:
                     request_id = uuid4().hex
+                    logger.info(
+                        "voice request_started id=%s delegated=%s",
+                        request_id,
+                        bool(message["delegation_id"]),
+                    )
                     await ws.send_json(
                         {
                             "type": "request_started",
