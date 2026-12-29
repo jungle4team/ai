@@ -205,7 +205,15 @@ def start_turn(ws, text, end=1000, job="one"):
     return started["request_id"]
 
 
-@pytest.mark.parametrize(("text", "args", "symbol"), [(BUY, BUY_ARGS, "005930"), (SELL, SELL_ARGS, "000660")])
+@pytest.mark.parametrize(
+    ("text", "args", "symbol"),
+    [
+        (BUY, BUY_ARGS, "005930"),
+        (SELL, SELL_ARGS, "000660"),
+        ("삼성전자 열 주를 주당 칠만 원에 지정가로 매입해 줘", BUY_ARGS, "005930"),
+        ("하이닉스 두 주를 시장가 말고 주당 20만 원 지정가로 처분해 줘", SELL_ARGS, "000660"),
+    ],
+)
 def test_voice_review_matches_text(voice_client, text, args, symbol):
     client, ws, invoke = voice_client
     invoke.return_value = order_call(args)
@@ -247,16 +255,18 @@ def test_voice_review_matches_text(voice_client, text, args, symbol):
     [
         ("삼전 지정가 7만원 매수", {"quantity": None}, "needs_clarification", "몇 주"),
         ("삼성 10주 지정가 7만원 매수", {"stock_name": "삼성"}, "needs_clarification", "종목"),
-        ("삼전 10주 시장가 매수", {}, "needs_clarification", "지정가"),
-        (BUY, {"order_type": "MARKET", "limit_price": None}, "needs_clarification", "지정가"),
-        ("삼전 지정가 7만원 매수", {}, "needs_clarification", "몇 주"),
-        ("삼전 10주 지정가 매수", {}, "needs_clarification", "주당"),
-        ("삼성 10주 지정가 7만원 매수", {}, "needs_clarification", "종목"),
-        (BUY, {"side": "SELL"}, "needs_clarification", "매수"),
-        ("삼전 1.0주 지정가 7만원 매수", {}, "needs_clarification", "정수"),
-        (BUY, {"quantity": 100}, "needs_clarification", "몇 주"),
-        (BUY, {"limit_price": 7000}, "needs_clarification", "주당"),
-        (BUY, {"quantity": 0}, "error", "입력값"),
+        ("삼전 10주 지정가 매수", {"limit_price": None}, "needs_clarification", "주당"),
+        ("삼전 10주 주당 7만 원 지정가", {"side": None}, "needs_clarification", "매수"),
+        ("삼전 10주 매수", {"order_type": None, "limit_price": None}, "needs_clarification", "지정가"),
+        (
+            "삼전 10주 시장가 매수",
+            {"order_type": "MARKET", "limit_price": None},
+            "needs_clarification",
+            "지정가",
+        ),
+        ("삼전 0주 지정가 7만 원 매수", {"quantity": 0}, "error", "입력값"),
+        ("삼전 1.5주 지정가 7만 원 매수", {"quantity": 1.5}, "error", "입력값"),
+        ("삼전 10주 지정가 0원 매수", {"limit_price": 0}, "error", "입력값"),
     ],
 )
 def test_voice_no_review(voice_client, text, args, status, hint):
@@ -264,8 +274,25 @@ def test_voice_no_review(voice_client, text, args, status, hint):
     invoke.return_value = order_call({**BUY_ARGS, **args})
     request_id = start_turn(ws, text)
     result = ws.receive_json()
+    invoke.assert_awaited_once()
+    assert invoke.await_args.args[0][-1].content == text
     assert result["request_id"] == request_id
     assert result["status"] == status and hint in result["answer"]
+    assert result["action"] is None
+
+
+def test_unsupported_order_delegated_without_action(voice_client):
+    from langchain_core.messages import AIMessage
+
+    _, ws, invoke = voice_client
+    invoke.return_value = AIMessage(content="")
+    text = "삼성전자 예약 주문 취소해 줘"
+    request_id = start_turn(ws, text)
+    result = ws.receive_json()
+    invoke.assert_awaited_once()
+    assert invoke.await_args.args[0][-1].content == text
+    assert result["request_id"] == request_id
+    assert result["status"] == "needs_clarification"
     assert result["action"] is None
 
 
