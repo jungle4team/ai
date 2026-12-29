@@ -63,6 +63,16 @@ def consumer(stage, mode="realtime"):
     )
 
 
+def wait_committed(stage, msg):
+    # A downstream delivery can race the upstream commit. Do not stop the CLI in that window.
+    with closing(consumer(stage, msg.topic().split(".")[-1])) as probe:
+        partition = TopicPartition(msg.topic(), msg.partition())
+        deadline = time.monotonic() + 12
+        while probe.committed([partition], timeout=5)[0].offset != msg.offset() + 1:
+            assert time.monotonic() < deadline, f"{stage} did not commit through the last input"
+            time.sleep(0.1)
+
+
 def receive(stage, key, cause, topic=OUTPUT):
     with closing(consumer(stage, topic.split(".")[-1])) as client:
         client.subscribe([topic])
@@ -76,7 +86,7 @@ def receive(stage, key, cause, topic=OUTPUT):
             if payload.get("causation_id", payload.get("error", {}).get("request_id")) == cause:
                 assert record.key() == key.encode()
                 client.commit(message=record, asynchronous=False)
-                return payload
+                return payload, record
     pytest.fail(f"{stage} did not receive event for {cause}")
 
 
@@ -128,15 +138,10 @@ def test_normalize_publish_independent_groups(worker_dsn, producer):
                 event = sample["collected"] | {"event_id": cause, "raw_ref": ref}
                 last = send(producer, key, event, copies)
                 # The analysis group is offline during the next send and chunk consumption.
-                chunk = receive("chunk", key, cause)
+                chunk, _ = receive("chunk", key, cause)
                 assert chunk["raw_ref"] == ref and chunk["event_type"] == "documents.normalized"
-                assert receive("analyze", key, cause) == chunk
-            with closing(consumer("normalize")) as probe:
-                partition = TopicPartition(INPUT, last.partition())
-                deadline = time.monotonic() + 10
-                while probe.committed([partition], timeout=5)[0].offset != last.offset() + 1:
-                    assert time.monotonic() < deadline, "normalize did not commit through the last input"
-                    time.sleep(0.1)
+                assert receive("analyze", key, cause)[0] == chunk
+            wait_committed("normalize", last)
             counts = db.execute(
                 """SELECT (SELECT count(*) FROM normalized_documents),
                           (SELECT count(*) FROM document_work),
@@ -173,17 +178,19 @@ def test_backfill_stock_dlt_then_replay(worker_dsn, producer):
         try:
             with worker("consume", *args):
                 msg = send(producer, key, event, 1, "documents.collected.backfill")
-                failed = receive("test-dlt", key, cause, "dlt.normalize.backfill")
+                failed, dlt = receive("test-dlt", key, cause, "dlt.normalize.backfill")
+                wait_committed("normalize", msg)
                 assert failed["original_event"] == event
                 assert failed["attempts"] == 4 and failed["offset"] == str(msg.offset())
                 assert failed["error"]["code"] == "TEMPORARY_UNAVAILABLE"
                 with psycopg.connect(worker_dsn) as db:
                     assert db.execute("SELECT count(*) FROM document_work").fetchone() == (0,)
             with worker("replay", *args), worker("publish", *args):
-                result = receive("chunk", key, cause, "documents.normalized.backfill")
+                result, _ = receive("chunk", key, cause, "documents.normalized.backfill")
+                wait_committed("replay.normalize", dlt)
                 assert result["collection_mode"] is None and result["processing_mode"] == "BACKFILL"
                 assert result["body_hash"] == sample["response"]["body_hash"]
-                assert receive("analyze", key, cause, "documents.normalized.backfill") == result
+                assert receive("analyze", key, cause, "documents.normalized.backfill")[0] == result
                 assert len(calls) == 5 and all("query=000001" in url for url in calls)
         finally:
             server.shutdown()
