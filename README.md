@@ -192,6 +192,9 @@ AI 저장소의 .env에 OPENAI_API_KEY와 MAX_SESSION_SECONDS(기본 120, 범위
 - 브라우저는 /__jay/voice/events WebSocket에 전사 조각과 client 위임 이벤트를 보낸다.
   연결별 Turns가 자막을 보내고, 확정한 문장은 input_type=voice로 orchestrate()에 전달한다.
   연결마다 conversation_id가 하나이고 발화마다 request_id가 다르다. 직전 결과 다시 읽기는 모델을 호출하지 않는다.
+- GPT-Live가 주문 요청을 client에 위임하면 공통 LLM이 문맥에 따라 도구를 선택하고 조건을 추출한다.
+  주문 도구가 종목과 필수 값, 수량·가격을 검증한다. 음성 모듈은 발화와 추출값을 다시 대조하지 않고
+  검증된 주문 중 `order_type`이 `LIMIT`인 경우에만 검토 요청을 전달한다.
 - GPT-Live 외에 오케스트레이터 모델 호출 비용도 발생한다. AI 서버는 주문을 제출하지 않는다.
 
 #### WebSocket 이벤트 순서 ([프론트 #52](https://github.com/jungle4team/frontend/issues/52) 연동 제안)
