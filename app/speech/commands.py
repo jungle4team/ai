@@ -3,7 +3,6 @@
 from app.agents.trade.schemas import OrderIntent
 from app.common.schemas import AgentRequest, AgentResponse
 from app.orchestrator.service import orchestrate
-from app.tools.client.trade import QUESTIONS
 
 LIMIT_ONLY = "음성으로는 지정가 매수·매도 검토만 가능해요. 주당 지정가를 말씀해 주세요."
 
@@ -34,7 +33,5 @@ async def process_command(message: dict, conversation_id: str) -> dict:
     # 주문 조건은 공통 도구와 ClientAction이 검증한다. 음성은 지정가 검토만 지원한다.
     action = response.action
     if action and isinstance(action.params, OrderIntent) and action.params.order_type != "LIMIT":
-        return guidance(LIMIT_ONLY)
-    if response.status == "needs_clarification" and response.answer == QUESTIONS["order_type"]:
         return guidance(LIMIT_ONLY)
     return {**message, **response.model_dump(mode="json")}

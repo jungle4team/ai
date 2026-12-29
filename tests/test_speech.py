@@ -316,7 +316,6 @@ def test_voice_review_matches_text(voice_client, text, args, symbol):
         ("삼성 10주 지정가 7만원 매수", {"stock_name": "삼성"}, "needs_clarification", "종목"),
         ("삼전 10주 지정가 매수", {"limit_price": None}, "needs_clarification", "주당"),
         ("삼전 10주 주당 7만 원 지정가", {"side": None}, "needs_clarification", "매수"),
-        ("삼전 10주 매수", {"order_type": None, "limit_price": None}, "needs_clarification", "지정가"),
         (
             "삼전 10주 시장가 매수",
             {"order_type": "MARKET", "limit_price": None},
@@ -397,3 +396,27 @@ def test_repeat_before_flush_skips_order(voice_client, suffix):
     result = ws.receive_json()
     assert result["repeat"] and "action" not in result and "request_id" not in result
     invoke.assert_not_awaited()
+
+
+@pytest.mark.parametrize(("side", "verb"), [("BUY", "사줘"), ("SELL", "팔아줘")])
+def test_price_omission_matches_voice_and_text(voice_client, market_backend, side, verb):
+    client, ws, invoke = voice_client
+    text = f"카카오 2주 {verb}"
+    invoke.return_value = order_call(
+        dict(stock_name="카카오", side=side, quantity=2, order_type=None, limit_price=None)
+    )
+    typed = client.post(
+        "/agent/requests", json={"request_id": "typed", "conversation_id": "conv", "text": text}
+    ).json()
+    start_turn(ws, text)
+    spoken = ws.receive_json()
+    assert (
+        typed["action"]
+        == spoken["action"]
+        == {
+            "type": "open_order_review",
+            "params": dict(symbol="035720", side=side, quantity=2, order_type="LIMIT", limit_price=50000),
+        }
+    )
+    assert "현재가" in spoken["answer"] and "50,000원" in typed["answer"]
+    assert [r.url.path for r in market_backend] == ["/api/stocks", "/api/stocks/035720/quotes"] * 2

@@ -29,9 +29,7 @@ def market_backend(monkeypatch):
         assert request.url.path == "/api/stocks"
         query = request.url.params["query"]
         rows = [
-            {"symbol": code, "name": name}
-            for code, name in catalog.items()
-            if query in code or query in name
+            {"symbol": code, "name": name} for code, name in catalog.items() if query in code or query in name
         ]
         return httpx.Response(200, json={"data": rows})
 
