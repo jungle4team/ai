@@ -206,6 +206,63 @@ def start_turn(ws, text, end=1000, job="one"):
 
 
 @pytest.mark.parametrize(
+    ("text", "stock_name", "frame", "disable"),
+    [
+        ("하이닉스 주봉 다시 알려 줘", "하이닉스", "week", []),
+        ("삼성전자 일봉 다시 읽어 줘", "삼성전자", "day", []),
+        ("RSI 끄고 주봉으로 다시 알려 줘", None, "week", ["RSI"]),
+    ],
+)
+def test_chart_request_with_repeat_suffix(voice_client, text, stock_name, frame, disable):
+    from langchain_core.messages import AIMessage
+
+    _, ws, invoke = voice_client
+    params = dict(
+        stock_name=stock_name,
+        frame=frame,
+        enable=[],
+        disable=disable,
+        clear_all=False,
+        ma_mode=None,
+        periods=[],
+    )
+    invoke.return_value = AIMessage(
+        content="", tool_calls=[{"name": "update_chart", "args": params, "id": "c1"}]
+    )
+    request_id = start_turn(ws, text)
+    result = ws.receive_json()
+    assert result["request_id"] == request_id
+    assert result["repeat"] is False
+    assert result["action"] == {"type": "update_chart", "params": params}
+    invoke.assert_awaited_once()
+    assert invoke.await_args.args[0][-1].content == text
+
+
+def test_chart_request_with_repeat_suffix_without_delegation():
+    turns = Turns()
+    turns.accept(LiveEvent(**delta("하이닉스 주봉 ", 1000)), 0)
+    turns.accept(LiveEvent(**delta("다시 알려 줘.", 1500)), 0.3)
+    assert turns.flush() == {
+        "type": "command",
+        "text": "하이닉스 주봉 다시 알려 줘.",
+        "delegation_id": None,
+        "repeat": False,
+    }
+
+
+@pytest.mark.parametrize(
+    "text", ["다시 알려 줘", "방금 답변 다시 읽어 주세요.", "한 번 더 들려줘", "다시 듣기"]
+)
+def test_repeat_only_does_not_start_request(voice_client, text):
+    _, ws, invoke = voice_client
+    ws.send_json(delta(text, 1000))
+    ws.send_json(JOB)
+    assert ws.receive_json()["type"] == "caption"
+    assert ws.receive_json() == {"type": "command", "text": text, "delegation_id": "one", "repeat": True}
+    invoke.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
     ("text", "args", "symbol"),
     [
         (BUY, BUY_ARGS, "005930"),
@@ -326,11 +383,12 @@ def test_pending_review_superseded(voice_client, next_text):
         assert ws.receive_json() == {"type": "caption", "text": "네"}
 
 
-def test_repeat_before_flush_skips_order(voice_client):
+@pytest.mark.parametrize("suffix", ["다시 듣기", "다시 한 번 듣기", "한 번 더 듣기"])
+def test_repeat_before_flush_skips_order(voice_client, suffix):
     _, ws, invoke = voice_client
     ws.send_json(delta(BUY, 1000))
     ws.send_json(JOB)
-    ws.send_json(delta(" 다시 듣기", 1500))
+    ws.send_json(delta(" " + suffix, 1500))
     assert ws.receive_json()["type"] == "caption"
     assert ws.receive_json()["type"] == "caption"
     result = ws.receive_json()

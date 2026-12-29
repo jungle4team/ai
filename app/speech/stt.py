@@ -142,7 +142,10 @@ class Turns:
             return None
         if WAIT.search(said):
             return {"type": "caption", "text": LISTENING}
-        repeat = bool(REPEAT.search(said))
-        if job or repeat or COMMAND.search(said):
+        # “주봉 다시 알려 줘”는 새 요청이다. 명시적인 “다시 듣기”는 앞선 미확정 명령도 실행하지 않는다.
+        suffix = REPEAT.search(said)
+        command = said[: suffix.start()] if suffix else said
+        repeat = bool(suffix and (not command or said.endswith("듣기")))
+        if job or repeat or COMMAND.search(command):
             return {"type": "command", "text": normalize(request), "delegation_id": job, "repeat": repeat}
         return None
