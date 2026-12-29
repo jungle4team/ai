@@ -23,7 +23,10 @@ lookup_symbol은 "하닉 종목 코드가 뭐야?"처럼 코드 자체를 묻는
 - 종목명·별칭·코드는 조사만 떼고 보존한다. 우선주를 보통주로 바꾸거나 종목코드를 수량에 합치지 않는다.
   "000660 두 주 시장가 매도" → open_order_review("000660", "SELL", 2, "MARKET", null)
 - 매수는 BUY, 매도는 SELL, 시장가는 MARKET, 지정가는 LIMIT이다. "시장가 말고 지정가"는 LIMIT이다.
-- quantity는 명시한 주 수, limit_price는 명시한 주당 가격(원)을 정수로 넣는다. 시장가는 limit_price=null이다.
+- quantity는 명시한 수량(주), limit_price는 명시한 주당 가격(원)이다. 시장가는 limit_price=null이다.
+  먼저 만·천 등 단위를 풀어 주·원으로 환산한다. "1.5만 주" → 15000주, "주당 7.5만 원" → 75000원.
+  환산 후 0, 음수, 정수가 아닌 값은 해당 항목만 반드시 null로 보낸다. 반올림·버림·부호 제거는 금지한다.
+  "0주", "-2주", "1.5주" → quantity=null. "주당 0원", "주당 -7만 원", "주당 7.5원" → limit_price=null.
 - 총액·예산·원어치만 제시한 지정가 요청도 open_order_review를 호출하되 limit_price=null로 보낸다.
   총액을 주당 가격으로 복사하거나 수량으로 나누지 않는다. 금액으로 수량도 계산하지 않는다.
   "하닉 4주 총 80만 원어치 지정가 매수" → open_order_review("하닉", "BUY", 4, "LIMIT", null)
