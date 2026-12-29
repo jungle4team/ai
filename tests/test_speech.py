@@ -14,7 +14,7 @@ from app.common.schemas import AgentResponse
 from app.main import app
 from app.orchestrator import service
 from app.speech import commands, router, runtime, session, sideband
-from app.speech.stt import LISTENING, LiveEvent, Turns, normalize
+from app.speech.stt import LiveEvent, Turns, normalize
 from app.tools.client.trade import open_order_review
 
 URL = "/__jay/voice"
@@ -73,7 +73,7 @@ def test_cancel_repeat_and_empty():
     turns.accept(LiveEvent(**delta("응, 응.", 2200)), 3)
     assert turns.flush() is None
     turns.accept(LiveEvent(**delta("삼전 보여 줘", 3000)), 4)
-    assert turns.accept(LiveEvent(**delta(" 잠깐만!", 3900)), 5) == LISTENING
+    assert turns.accept(LiveEvent(**delta(" 잠깐만!", 3900)), 5) == "interrupt"
     assert turns.deadline is None
     assert turns.flush() is None
     turns.accept(LiveEvent(**delta("다시 말해주세요.", 5000)), 6)
@@ -525,7 +525,7 @@ def test_repeat_before_flush_skips_order(voice_client, suffix):
     invoke.assert_not_awaited()
 
 
-def test_result_validation_failure_and_skipped_repeat(voice_client):
+def test_result_validation_failure_and_skipped_repeat(voice_client, caplog):
     live, ws, invoke = voice_client
     invoke.return_value = order_call(BUY_ARGS)
     first = start_turn(live, ws, BUY)
@@ -541,9 +541,18 @@ def test_result_validation_failure_and_skipped_repeat(voice_client):
         ("failed", "오류\n원문"),
     ]:
         result(ws, first, status, message)
+    ws.send_json({"type": "action_result", "request_id": first, "status": "applied", "임의 키": "비공개 값"})
     failed = "주문 확인 창을 닫은 뒤 다시 말씀해 주세요."
     result(ws, first, "failed", failed)
     live.check_speech(failed)
+    warnings = [record for record in caplog.records if record.name == runtime.__name__]
+    assert [record.getMessage() for record in warnings] == [
+        f"Invalid action_result request_id={first} fields={field}"
+        for field in ["status", "message", "message", "message", "message", "message", "extra,message"]
+    ]
+    assert all(record.levelname == "WARNING" and record.exc_info is None for record in warnings)
+    assert "원문" not in caplog.text and "잘못된 상태" not in caplog.text
+    assert "임의 키" not in caplog.text and "비공개 값" not in caplog.text
     result(ws, first)
     second = start_turn(live, ws, BUY, 4000, "two")
     assert ws.receive_json()["request_id"] == second
@@ -556,18 +565,31 @@ def test_result_validation_failure_and_skipped_repeat(voice_client):
     assert invoke.await_count == 2
 
 
-@pytest.mark.parametrize("interrupt", ["잠깐", "아니", SELL])
+@pytest.mark.parametrize("words", ["네", "빨리", "됐어?"])
+def test_screen_wait_survives_non_command(voice_client, words):
+    live, ws, invoke = voice_client
+    invoke.return_value = order_call(BUY_ARGS)
+    first = start_turn(live, ws, BUY)
+    assert ws.receive_json()["request_id"] == first
+    live.emit(delta(words, 3000))
+    result(ws, first)
+    live.check_speech("화면에 반영했어요.")
+    invoke.assert_awaited_once()
+
+
+@pytest.mark.parametrize("interrupt", ["잠깐", "아니", "말고", SELL])
 def test_cancel_while_waiting_for_screen(voice_client, interrupt):
     live, ws, invoke = voice_client
     invoke.return_value = order_call(BUY_ARGS)
     first = start_turn(live, ws, BUY)
     assert ws.receive_json()["request_id"] == first
     live.emit(delta(interrupt, 3000))
-    assert ws.receive_json() == {"type": "request_cancelled", "request_id": first}
-    result(ws, first)
     if interrupt == SELL:
         invoke.return_value = order_call(SELL_ARGS)
         live.emit({"type": JOB["type"], "delegation": {"target": "client", "id": "two"}})
+    assert ws.receive_json() == {"type": "request_cancelled", "request_id": first}
+    result(ws, first)
+    if interrupt == SELL:
         second = ws.receive_json()["request_id"]
         assert second != first
         assert ws.receive_json()["action"]["params"]["side"] == "SELL"
@@ -576,9 +598,21 @@ def test_cancel_while_waiting_for_screen(voice_client, interrupt):
         live.check_speech("화면에 반영했어요.", job="two")
 
 
+@pytest.mark.anyio
+@pytest.mark.parametrize(("action", "seconds"), [("open_order_review", 20), ("update_chart", 5)])
+async def test_action_deadline_depends_on_screen(action, seconds):
+    voice = runtime.VoiceRuntime(AsyncMock())
+    voice.clock = lambda: 100.0
+    task = asyncio.create_task(asyncio.sleep(0, result={"action": {"type": action}}))
+    await task
+    voice.active = runtime.ActiveRequest("r", "one", task)
+    await voice.command_ready(AsyncMock())
+    assert voice.active.action_deadline == 100 + seconds
+
+
 def test_action_timeout_does_not_retry(voice_client, monkeypatch):
     live, ws, invoke = voice_client
-    monkeypatch.setattr(runtime, "ACTION_TIMEOUT", 0.05)
+    monkeypatch.setitem(runtime.ACTION_TIMEOUTS, "open_order_review", 0.05)
     invoke.return_value = order_call(BUY_ARGS)
     first = start_turn(live, ws, BUY)
     assert ws.receive_json()["request_id"] == first
@@ -586,6 +620,33 @@ def test_action_timeout_does_not_retry(voice_client, monkeypatch):
     live.check_speech(runtime.TIMEOUT_MESSAGE)
     result(ws, first)
     invoke.assert_awaited_once()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("words", ["됐어?", "주봉 보여줘"])
+async def test_screen_result_arrives_as_next_turn_is_finalized(monkeypatch, words):
+    ws, live = AsyncMock(), AsyncMock()
+    message = {"type": "action_result", "request_id": "old", "status": "applied", "message": "이전 결과"}
+    ws.receive.side_effect = [
+        {"type": "websocket.receive", "text": json.dumps(message)},
+        {"type": "websocket.receive", "text": '{"type":"session_stop"}'},
+    ]
+    live.receive.side_effect = asyncio.Event().wait
+    monkeypatch.setattr(
+        runtime, "process_command", AsyncMock(return_value={"action": None, "answer": "새 결과"})
+    )
+    voice = runtime.VoiceRuntime(ws)
+    voice.active = runtime.ActiveRequest("old", "one", None, voice.clock() + 10)
+    voice.turns.accept(LiveEvent(**delta(words, 3000)), voice.clock() - 2)
+    await voice.run(live)
+    events = [call.args[0] for call in ws.send_json.await_args_list]
+    if words == "됐어?":
+        assert events == [{"type": "sideband_ready"}]
+        live.say.assert_awaited_once_with("이전 결과", "one")
+    else:
+        assert events[1] == {"type": "request_cancelled", "request_id": "old"}
+        assert events[2]["type"] == "request_started" and events[2]["request_id"] != "old"
+        live.say.assert_not_awaited()
 
 
 @pytest.mark.anyio

@@ -2,18 +2,21 @@
 
 import asyncio
 import json
+import logging
 from dataclasses import dataclass
 from typing import Literal
 from uuid import uuid4
 
 from fastapi import WebSocket, WebSocketDisconnect, WebSocketException
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, ValidationInfo, field_validator
 
 from app.speech.commands import process_command
 from app.speech.sideband import Sideband
-from app.speech.stt import Turns, backchannel
+from app.speech.stt import Turns
 
-ACTION_TIMEOUT = 5.0
+logger = logging.getLogger(__name__)
+
+ACTION_TIMEOUTS = {"open_order_review": 20.0, "update_chart": 5.0}
 TIMEOUT_MESSAGE = "화면에 반영됐는지 확인하지 못했어요. 화면을 확인해 주세요."
 NO_RESULT = "아직 안내한 결과가 없어요."
 
@@ -26,13 +29,15 @@ class ActionResult(BaseModel):
     status: Literal["applied", "failed", "skipped"]
     message: str | None = Field(max_length=300)
 
-    @model_validator(mode="after")
-    def check_message(self):
-        if (self.status == "skipped") != (self.message is None):
+    @field_validator("message")
+    @classmethod
+    def check_message(cls, message: str | None, info: ValidationInfo) -> str | None:
+        status = info.data.get("status")
+        if status is not None and (status == "skipped") != (message is None):
             raise ValueError("건너뛴 경우에만 안내 문구를 생략합니다.")
-        if self.message and not self.message.isprintable():
+        if message and not message.isprintable():
             raise ValueError("안내 문구는 한 줄로 보내 주세요.")
-        return self
+        return message
 
 
 @dataclass
@@ -69,6 +74,8 @@ class VoiceRuntime:
         if command.pop("repeat"):
             await live.say(self.last_result or NO_RESULT, delegation_id)
             return
+        # 화면 처리 중인 이전 요청은 새 업무 명령이 확정된 뒤에만 교체한다.
+        await self.cancel()
         request_id = uuid4().hex
         await self.ws.send_json({"type": "request_started", "request_id": request_id})
         command["request_id"] = request_id
@@ -87,7 +94,7 @@ class VoiceRuntime:
         active.task = None
         await self.ws.send_json(command)
         if command["action"] is not None:
-            active.action_deadline = self.clock() + ACTION_TIMEOUT
+            active.action_deadline = self.clock() + ACTION_TIMEOUTS[command["action"]["type"]]
         else:
             self.active = None
             await self.announce(live, command["answer"], active.delegation_id)
@@ -98,8 +105,16 @@ class VoiceRuntime:
             return
         try:
             result = ActionResult.model_validate(data)
-        except ValidationError:
-            # 잘못된 응답이 먼저 도착해도 유효한 결과를 받을 기회를 남긴다.
+        except ValidationError as exc:
+            # 입력값, 예외 원문, 클라이언트가 임의로 붙인 키는 기록하지 않는다.
+            fields = {
+                name if name in ActionResult.model_fields else "extra"
+                for error in exc.errors(include_input=False, include_context=False, include_url=False)
+                for name in error["loc"][:1]
+            }
+            logger.warning(
+                "Invalid action_result request_id=%s fields=%s", active.request_id, ",".join(sorted(fields))
+            )
             return
         self.active = None
         if result.message is not None:
@@ -130,12 +145,14 @@ class VoiceRuntime:
                     if event is None:
                         return
                     speech = asyncio.create_task(live.receive())
-                    text = self.turns.accept(event, self.clock())
+                    signal = self.turns.accept(event, self.clock())
                     if len(self.turns.text) > 8192 or len(self.turns.seen) > 10000:
                         raise ValueError("Live event limit exceeded")
-                    if text and not backchannel(text):
+                    if signal == "interrupt" or (signal == "speech" and self.active and self.active.task):
                         await self.cancel()
 
+                if self.turns.deadline and self.clock() >= self.turns.deadline:
+                    await self.start_turn(live)
                 active = self.active
                 if active and active.action_deadline and self.clock() >= active.action_deadline:
                     await self.cancel()
@@ -144,8 +161,6 @@ class VoiceRuntime:
                     await self.action_result(live, control)
                     client = asyncio.create_task(receive_control(self.ws))
                 await self.command_ready(live)
-                if self.turns.deadline and self.clock() >= self.turns.deadline:
-                    await self.start_turn(live)
         finally:
             remaining = [speech, client]
             if self.active and self.active.task:
