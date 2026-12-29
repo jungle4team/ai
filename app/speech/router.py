@@ -77,6 +77,7 @@ async def events(ws: WebSocket):
     expires = clock() + 45 + session.limit_seconds()
     conversation_id = uuid4().hex
     pending = None
+    request_id = None
     incoming = asyncio.create_task(ws.receive_text())
     try:
         while clock() < expires:
@@ -102,6 +103,7 @@ async def events(ws: WebSocket):
                         pending.cancel()
                         await asyncio.gather(pending, return_exceptions=True)
                         pending = None
+                        await ws.send_json({"type": "request_cancelled", "request_id": request_id})
                     await ws.send_json({"type": "caption", "text": caption})
                 incoming = asyncio.create_task(ws.receive_text())
             if pending and pending in done:
@@ -110,7 +112,17 @@ async def events(ws: WebSocket):
             if turns.deadline is not None and clock() >= turns.deadline:
                 message = turns.flush()
                 if message and message["type"] == "command" and not message["repeat"]:
-                    pending = asyncio.create_task(process_command(message, conversation_id))
+                    request_id = uuid4().hex
+                    await ws.send_json(
+                        {
+                            "type": "request_started",
+                            "request_id": request_id,
+                            "delegation_id": message["delegation_id"],
+                        }
+                    )
+                    pending = asyncio.create_task(
+                        process_command({**message, "request_id": request_id}, conversation_id)
+                    )
                 elif message:
                     await ws.send_json(message)
         await ws.close()

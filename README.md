@@ -28,7 +28,7 @@ request = AgentRequest(
     request_id="req_002",
     conversation_id="conv_001",
     input_type="voice",
-    text="삼전 10주 시장가로 사줘",
+    text="삼성전자 10주를 주당 7만 원에 지정가로 매수해 줘",
 )
 response = await orchestrate(request)
 ```
@@ -64,7 +64,7 @@ response = await orchestrate(request)
 | `error` | 모델 설정, 도구 호출 또는 검증에 문제가 있다. `action`은 `null`이다. |
 | `cancelled` | 취소 처리를 위해 예약한 상태다. `action`은 `null`이다. |
 
-HTTP 요청 형식이 잘못되면 모델 호출 전에 422로 거부한다. API 키가 없을 때는 `status="error"`를 반환한다. 주문 검토의 `success`는 조건 검증이 끝났다는 뜻이다. 화면 표시, Spring 초안 저장, 최종 주문과 체결은 기존 주문 흐름에서 별도로 확인한다.
+HTTP 요청 형식이 잘못되면 모델 호출 전에 422로 거부한다. API 키가 없을 때는 `status="error"`를 반환한다. 주문 검토의 `success`는 추출값이 종목·필수 항목·형식 검사를 통과했다는 뜻이다. 사용자가 의도한 주문과 일치하는지는 검토 화면에서 직접 확인한다. 화면 표시, Spring 초안 저장, 최종 주문과 체결은 기존 주문 흐름에서 별도로 확인한다.
 
 ### 클라이언트 도구와 서버 도구
 
@@ -102,11 +102,22 @@ API 키 없이 고정된 모델 응답 3건으로 실제 그래프와 도구를 
 | 삼전 시장가로 팔아줘 | “몇 주인가요?”라고 질문하고 화면 동작은 반환하지 않음 |
 | 하닉 종목 코드 알려줘 | SK하이닉스 종목 코드 000660 안내 |
 
-실제 모델로 입력을 해석하려면 로컬 `.env`에 `OPENAI_API_KEY`와 `OPENAI_MODEL`(기본 `gpt-5-mini`)을 설정한다. 다음 명령은 입력 문장을 OpenAI에 전송하므로 가상 예시만 사용한다.
+텍스트와 음성 전사를 해석하는 오케스트레이터는 OpenAI Responses API와 `gpt-5.4-mini`를 기본으로 사용한다.
+로컬 `.env`에 Responses API 호출 권한이 있는 `OPENAI_API_KEY`를 설정한다.
+기존 `OPENAI_MODEL` 값은 기본값보다 우선하므로 이전 모델이 지정돼 있다면 해당 줄을 지우거나 `gpt-5.4-mini`로 바꾼 뒤 서버를 재시작한다.
+이 설정은 음성을 전사하는 GPT-Live 세션에는 적용되지 않는다.
+다음 명령은 입력 문장을 OpenAI에 전송하므로 가상 예시만 사용한다.
 
 ```bash
 docker compose up -d --wait
 docker compose exec ai python -m tests.demo_orders --live "삼전 10주 시장가로 사줘"
+```
+
+기존 주문 정정, 발화 중 수정, 수량·주당 가격의 단위와 유효성을 실제 모델로 확인하려면 아래 명령을 실행한다.
+가상 문장 12건으로 모델이 선택한 도구와 인자, 최종 응답을 검사한다. OpenAI 비용이 발생하며 기본 테스트에서는 건너뛴다.
+
+```bash
+RUN_LIVE_ORDER_TESTS=1 uv run pytest -q tests/test_order_prompt_live.py
 ```
 
 ### 실행 흐름
@@ -181,7 +192,7 @@ uv run uvicorn app.main:app --reload --port 8000   # http://localhost:8000/docs
 
 FastAPI의 내부 계약은 로컬 [FastAPI 문서](http://localhost:8000/docs)에서 확인한다. Spring이 브라우저로 반환할 때만 공통 성공 본문 `{"data": ...}`을 적용한다. AI 응답에서 중복으로 감싸지 않는다. 요청 ID로 실패를 추적하며 인증 정보와 계좌 원문은 모델·로그에 보내지 않는다.
 
-### GPT-Live 음성 차트 시연
+### GPT-Live 음성 차트와 지정가 주문 검토
 
 AI 저장소의 .env에 OPENAI_API_KEY와 MAX_SESSION_SECONDS(기본 120, 범위 15~120)를 설정하고
 그 폴더에서 `docker compose up --build`를 실행한다. 프론트에서는 npm run dev를 실행한다.
@@ -192,14 +203,55 @@ AI 저장소의 .env에 OPENAI_API_KEY와 MAX_SESSION_SECONDS(기본 120, 범위
 - 브라우저는 /__jay/voice/events WebSocket에 전사 조각과 client 위임 이벤트를 보낸다.
   연결별 Turns가 자막을 보내고, 확정한 문장은 input_type=voice로 orchestrate()에 전달한다.
   연결마다 conversation_id가 하나이고 발화마다 request_id가 다르다. 직전 결과 다시 읽기는 모델을 호출하지 않는다.
-- 이 시연은 update_chart만 허용한다. 브라우저가 변경을 적용한 뒤 GPT-Live에 결과를 전달한다.
-  주문 화면이나 다른 동작은 전달하지 않는다. GPT-Live 외에 오케스트레이터 모델 호출 비용도 발생한다.
-- 예시 명령 “하닉 주봉 켜고 RSI 보여 줘”의 WebSocket 응답은 다음과 같다.
+- GPT-Live가 주문 요청을 client에 위임하면 공통 LLM이 문맥에 따라 도구를 선택하고 조건을 추출한다.
+  주문 도구가 종목과 필수 값, 수량·가격을 검증한다. 음성 모듈은 발화와 추출값을 다시 대조하지 않고
+  검증된 주문 중 `order_type`이 `LIMIT`인 경우에만 검토 요청을 전달한다.
+- GPT-Live 외에 오케스트레이터 모델 호출 비용도 발생한다. AI 서버는 주문을 제출하지 않는다.
 
-```json
-{"type":"command","text":"하닉 주봉 켜고 RSI 보여 줘","delegation_id":"example","repeat":false,
- "action":{"type":"update_chart","params":{"stock_name":"하닉","frame":"week","enable":["RSI"],
- "disable":[],"clear_all":false,"ma_mode":null,"periods":[]}}}
+#### WebSocket 이벤트 순서 ([프론트 #52](https://github.com/jungle4team/frontend/issues/52) 연동 제안)
+
+1. `caption`은 전사 중인 자막이다. 발화가 확정되면 서버가 모델 호출 전에 `request_started`를 보낸다.
+   프론트는 이때만 현재 연결의 최신 `request_id`를 등록한다. 이미 본 ID는 다시 등록하지 않는다.
+   `delegation_id`는 GPT-Live의 위임에 음성 안내를 연결하는 값이며 위임 없이 감지한 명령은 null이다.
+2. `command`는 같은 `request_id`의 결과다. 현재 등록된 ID와 일치할 때만 한 번 소비하고 화면 처리 전에 등록을 해제한다.
+   `status`가 `success`이고 `action`이 있을 때만 해당 동작을 실행한다. `answer`는 안내 문구다.
+   `needs_clarification`은 추가 질문이나 지원 범위 안내, `error`는 오류이며 둘 다 `action: null`이다.
+3. 처리 중 새 발화나 중단이 들어오면 서버는 이전 결과 대신 `request_cancelled`를 보낸다.
+   해당 ID를 폐기한다. 연결 종료 시 모든 등록을 해제하고 늦은 결과와 중복 결과는 무시한다.
+   `repeat: true`는 등록과 Action 없이 직전 안내만 다시 읽는다.
+   “다시 알려 줘”는 직전 안내를 재생하고, “하이닉스 주봉 다시 알려 줘”는 새 차트 요청으로 처리한다.
+   발화가 확정되기 전에 “다시 듣기”를 덧붙이면 앞선 명령은 실행하지 않는다.
+
+아래는 서로 다른 요청의 예시다. ID는 읽기 쉽게 줄였다. 한 줄이 한 이벤트다.
+
+```jsonl
+{"type":"caption","text":"삼성전자 10주를 주당 7만 원에 지정가로 매수해 줘"}
+{"type":"request_started","request_id":"r1","delegation_id":"d1"}
+{"type":"command","request_id":"r1","delegation_id":"d1","text":"삼성전자 10주를 주당 7만 원에 지정가로 매수해 줘","repeat":false,"status":"success","answer":"삼성전자 10주 주당 70,000원 지정가 매수 조건을 확인해 주세요.","action":{"type":"open_order_review","params":{"symbol":"005930","side":"BUY","quantity":10,"order_type":"LIMIT","limit_price":70000}}}
+{"type":"request_started","request_id":"r2","delegation_id":"d2"}
+{"type":"command","request_id":"r2","delegation_id":"d2","text":"하이닉스 2주를 주당 20만 원에 지정가로 매도해 줘","repeat":false,"status":"success","answer":"SK하이닉스 2주 주당 200,000원 지정가 매도 조건을 확인해 주세요.","action":{"type":"open_order_review","params":{"symbol":"000660","side":"SELL","quantity":2,"order_type":"LIMIT","limit_price":200000}}}
+{"type":"request_started","request_id":"r3","delegation_id":null}
+{"type":"request_cancelled","request_id":"r3"}
+{"type":"command","text":"다시 읽어 줘","delegation_id":"d4","repeat":true}
+```
+
+`open_order_review`는 한 문장에서 추출한 지정가 조건의 검토 요청이다. 여러 발화의 조건을 합치지 않는다.
+시장가, 기존 주문 변경·취소, 음성 제출은 지원하지 않는다. AI의 `request_id`는 주문 또는 초안의 ID로 사용하지 않는다.
+
+**주문 검토 화면 연동 제안 · [프론트 #52](https://github.com/jungle4team/frontend/issues/52)**
+
+- 같은 `command`의 `text`와 `action.params`를 나란히 표시한다. `text`는 차트 용어 등 일부 표기를 정리한 최종 전사 문장이다.
+  예를 들어 “삼전 말고 하이닉스”에서 잘못 추출한 삼성전자도 형식 검사를 통과할 수 있다.
+- 사용자가 종목명·코드, 매수·매도, 수량, 주당 지정가와 예상 금액을 직접 대조하고 수정하거나 취소할 수 있게 한다.
+  기존에 작성 중인 주문을 덮어쓰지 않고 실제로 검토 창이 열린 뒤에만 그 결과를 안내한다.
+- 가상·실전 모드와 계좌를 표시한다. 조건이나 계좌가 바뀌면 초안을 다시 검토한다.
+  음성 동의·다시 듣기·취소로는 제출하지 않고 사용자가 최종 조건을 확인해 제출 버튼을 누른 경우에만 한 번 제출한다.
+
+차트 예시도 같은 등록 절차를 따른다.
+
+```jsonl
+{"type":"request_started","request_id":"r5","delegation_id":"example"}
+{"type":"command","request_id":"r5","status":"success","answer":"차트 변경 요청을 준비했어요.","text":"하닉 주봉 켜고 RSI 보여 줘","delegation_id":"example","repeat":false,"action":{"type":"update_chart","params":{"stock_name":"하닉","frame":"week","enable":["RSI"],"disable":[],"clear_all":false,"ma_mode":null,"periods":[]}}}
 ```
 
 stock_name과 frame이 null이면 기존 값을 유지한다. clear_all을 먼저 적용하고 지표를 켜거나 끈다.

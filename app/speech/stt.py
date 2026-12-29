@@ -21,12 +21,12 @@ class LiveEvent(BaseModel):
 
 
 STOP = re.compile(
-    r"(?:잠깐(?:만요?|요)?|잠시만요?|기다려(?:줘|주세요)?|그만(?:해|해줘)?|멈춰(?:줘|주세요)?|스톱)$"
+    r"(?:잠깐(?:만요?|요)?|잠시만요?|기다려(?:줘|주세요)?|그만(?:해|해줘)?|^(?:아니)?취소(?:해|해줘|해주세요)?|멈춰(?:줘|주세요)?|스톱)$"
 )
 WAIT = re.compile(r"(?:말고|아니(?:야|요|고|라)?|정정할게)$")
 REPEAT = re.compile(
     r"(?:잠깐만?|아니요?|방금(?:거|꺼|답변)?)?(?:다시(?:한번)?|한번더)"
-    r"(?:말(?:씀)?해|읽어|들려|알려)(?:봐|줘요?|주세요|줄래요?)?"
+    r"(?:말(?:씀)?해|읽어|들려|알려|듣기)(?:봐|줘요?|주세요|줄래요?)?$"
 )
 COMMAND = re.compile(
     r"보여|바꿔|열어|띄워|켜|꺼|넣어|추가|빼줘|설정해|말고|아니|정정할게|"
@@ -142,7 +142,10 @@ class Turns:
             return None
         if WAIT.search(said):
             return {"type": "caption", "text": LISTENING}
-        repeat = bool(REPEAT.fullmatch(said))
-        if job or repeat or COMMAND.search(said):
+        # “주봉 다시 알려 줘”는 새 요청이다. 명시적인 “다시 듣기”는 앞선 미확정 명령도 실행하지 않는다.
+        suffix = REPEAT.search(said)
+        command = said[: suffix.start()] if suffix else said
+        repeat = bool(suffix and (not command or said.endswith("듣기")))
+        if job or repeat or COMMAND.search(command):
             return {"type": "command", "text": normalize(request), "delegation_id": job, "repeat": repeat}
         return None
