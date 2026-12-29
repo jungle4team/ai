@@ -1,8 +1,8 @@
 name: PR title
 
 on:
-  pull_request_target:
-    types: [opened, edited, reopened, ready_for_review]
+  pull_request:
+    types: [opened, edited, reopened, ready_for_review, synchronize]
 
 permissions:
   pull-requests: write
@@ -49,6 +49,10 @@ jobs:
               sys.exit(1)
 
           if updated != title:
+              # 포크와 Dependabot PR은 읽기 전용 토큰으로 제목만 검사한다.
+              if pr["head"]["repo"]["id"] != pr["base"]["repo"]["id"] or pr["user"]["login"] == "dependabot[bot]":
+                  print(f"::error::PR 제목 앞에 [{tag}] 태그를 직접 추가해 주세요.")
+                  sys.exit(1)
               subprocess.run(
                   ["gh", "api", endpoint, "--method", "PATCH", "--input", "-", "--silent"],
                   input=json.dumps({"title": updated}).encode(),
