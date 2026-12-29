@@ -298,7 +298,28 @@ check_document() {
 
 ### 뉴스
 
-`normalize_news(NewsRequest)`는 뉴스 파서가 연결될 때까지 `TEMPORARY_UNAVAILABLE` 오류를 발생시킨다.
+[normalize_news](app/news/article.py)는 원본 HTML에서 문단별 코드 포인트 위치를 먼저 추적한다.
+`content[start:end]`에 인라인 태그와 엔티티가 포함될 수 있다. Java에서는 `offsetByCodePoints`로 변환한다.
+기업명 접미사를 사용하는 규칙은 누락과 오탐이 가능하다. 기업 후보의 종목은 확정하지 않는다.
+
+```bash
+uv run python - <<'PY'
+import json
+from pathlib import Path
+from app.news.article import normalize_news
+from app.news.schemas import NewsRequest
+
+cases = json.loads(Path("docs/document-pipeline-v1/examples.json").read_text(encoding="utf-8"))
+for key in ("news_live", "news_initial"):
+    case = cases[key]
+    result = normalize_news(NewsRequest.model_validate(case["request"]))
+    assert result.model_dump(mode="json") == case["response"], key
+    print(key, "OK")
+PY
+check_document news_live
+check_document news_initial
+uv run pytest -q tests/test_news_normalization.py
+```
 
 ### OpenDART 공시
 
