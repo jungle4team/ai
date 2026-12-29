@@ -1,8 +1,12 @@
+from uuid import UUID
+
 import pytest
 
-from app.news.common import body_hash, clean
+from app.main import app
+from app.news import router
+from app.news.common import NormalizationError, body_hash, clean
 from app.news.schemas import DartRequest, DartResponse, NewsRequest, NewsResponse
-from tests.document_samples import CASES
+from tests.document_samples import CASES, URL, client, send
 
 
 @pytest.mark.parametrize(
@@ -29,3 +33,36 @@ def test_preserve_content_until_parsed():
     document = NewsRequest.model_validate(case | {"input": case["input"] | {"content": raw}})
     assert document.input.content == raw
     assert clean(document.input.content) == "가상전자 −3.2%"
+
+
+@pytest.mark.parametrize(
+    "bad", [{"schema_version": True}, {"extra": 1}, {"input": {}}, {"normalizer_version": ""}]
+)
+def test_invalid(bad):
+    assert send(CASES["news_live"]["request"] | bad, 422)["code"] == "INVALID_INPUT"
+
+
+def test_invalid_json_and_isolation():
+    result = client.post(URL, content="{", headers={"content-type": "application/json"})
+    assert result.status_code == 422
+    assert UUID(result.json()["request_id"])
+    assert "detail" in client.post("/agent/requests", json={}).json()
+    assert "422" in app.openapi()["paths"][URL]["post"]["responses"]
+
+
+@pytest.mark.parametrize(
+    ("key", "handler", "code", "status"),
+    [
+        ("news_initial", "normalize_news", "TEMPORARY_UNAVAILABLE", 503),
+        ("dart_original", "normalize_dart", "INVALID_ARCHIVE", 422),
+    ],
+)
+def test_parser_error_contract(monkeypatch, key, handler, code, status):
+    def fail(document):
+        raise NormalizationError(code)
+
+    monkeypatch.setattr(router, handler, fail)
+    result = send(CASES[key]["request"], status)
+    assert result["code"] == code
+    if status == 503:
+        assert result == CASES["failure"]["error"]
