@@ -2,6 +2,8 @@
 
 Python, FastAPI, LangGraph, LangSmith
 
+[Kafka 워커 실행·복구와 통합 검증](docs/document-worker.md)에서 별도 프로세스 설정과 백필 CSV 내보내기를 안내한다.
+
 ## 텍스트와 음성의 공통 에이전트 인터페이스
 
 텍스트 API와 음성 모듈 모두 [AgentRequest](app/common/schemas.py)를 [orchestrate()](app/orchestrator/service.py)에 전달하고 `AgentResponse`를 받는다. 입력 경로에 따라 그래프나 도구를 다르게 선택하지 않는다.

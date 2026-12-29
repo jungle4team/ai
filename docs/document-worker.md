@@ -1,0 +1,91 @@
+# 뉴스·공시 정규화 워커
+
+수집기가 Kafka에 보낸 문서 **한 버전**을 정제하고 종목과 대조한다. 청킹과 분석은 각각 `documents.normalized.{mode}`를 구독한다. FastAPI나 모델 서버를 시작할 필요가 없다. 이 저장소에서는 두 후속 소비자의 수신까지만 시험한다.
+
+## 실행
+
+프로젝트 루트에서 `uv sync --locked`를 실행한다. 프로세스 환경변수 또는 루트의 `.env`를 사용한다. 비밀값을 커밋하지 않는다.
+
+| 변수 | 용도 |
+| --- | --- |
+| `AI_DATABASE_URL` | AI 정제 PostgreSQL. 최초 마이그레이션은 DDL 권한이 있는 계정, 운영은 지정한 테이블에만 필요한 권한을 가진 계정으로 실행 |
+| `CRAWLER_DATABASE_URL` | 수집기 PostgreSQL 전용 읽기 연결. `pipeline`의 USAGE, `pipeline.document_versions`의 SELECT만 부여 |
+| `DART_ARCHIVE_ROOT` | 수집기 `data/dart/`의 읽기 전용 마운트 경로. 합성 시험은 `$PWD/docs/document-pipeline-v1/dart` |
+| `BACKEND_BASE_URL` | 기존 종목 API의 기본 주소. 기본값은 `http://127.0.0.1:8080` |
+| `KAFKA_BOOTSTRAP_SERVERS` | 브로커의 `host:port` 목록. 쉼표로 구분. 인프라에서 토픽을 미리 준비 |
+
+```sh
+uv run python -m app.document_worker migrate
+```
+
+다음 네 명령은 각각 다른 프로세스에서 실행한다. 워커마다 문서 처리 스레드와 종목 API의 동시 호출 수를 별도로 설정한다. 기본값은 각각 3과 2다. 발행기는 처리 모드당 한 프로세스가 PostgreSQL 세션 잠금을 보유한다. 발행기에는 세션을 유지하는 DB 연결을 쓴다.
+
+```sh
+uv run python -m app.document_worker consume realtime --workers 3 --api-limit 2
+uv run python -m app.document_worker consume backfill --workers 2 --api-limit 1
+uv run python -m app.document_worker publish realtime
+uv run python -m app.document_worker publish backfill
+```
+
+## 처리 순서와 저장 경계
+
+1. [consumer.py](../app/document_worker/consumer.py)가 `normalize.{mode}` 그룹으로 `documents.collected.{mode}`를 읽는다. 토픽과 키는 `processing_mode` 및 `source:document_id`와 대조한다. 각 파티션은 한 건씩 처리하며 나머지 파티션은 계속 진행한다.
+2. [processor.py](../app/document_worker/processor.py)는 완료 키가 있으면 재호출을 생략한다. [source.py](../app/document_worker/source.py)는 원문의 출처·ID·버전이 모두 일치하는 행만 읽고 유형과 수집 이력까지 확인한다. 최신 버전 대체는 없다. 이벤트 ID를 요청 ID로 넣고 `normalize_news` 또는 `normalize_dart`를 호출한다.
+3. 정제 버전, 본문 해시, 확인할 근거 블록과 텍스트가 같으면 프로세스 내 최근 512건의 본문 근거 대조 결과를 재사용한다. 매체마다 원문 참조·위치와 정제 응답을 따로 보존한다. 매체명·URL은 원문 뷰에서 해당 키로 찾는다. 원공시 연결에는 정정 근거가 있는 접수번호를 사용한다.
+4. [stocks.py](../app/document_worker/stocks.py)는 후보마다 6자리 코드 또는 이름으로 `GET /api/stocks`를 조회한다. 응답 배열에서 공백·대소문자를 정리해 정확한 일치만 센다. 8자리 기업 고유번호는 검색에 쓰지 않는다. 후보가 없으면 HTTP 요청도 대조 행도 없다. 복수·상충은 `AMBIGUOUS`, 빈 결과·부분 일치는 `NOT_FOUND`다. 활성 마스터로 시점별 사명을 입증할 수 없어 **수집 이력이 백필이거나 미상인 경우, 또는 발행일(공시는 미상 시 접수일)이 이벤트 등록일보다 이른 경우** 정확한 일치도 `AMBIGUOUS`로 둔다. 날짜 비교는 한국 시각을 사용한다. 이 정책은 처리 경로와 독립적이다.
+5. [store.py](../app/document_worker/store.py)가 [네 테이블](../app/document_worker/001_documents.sql)을 한 번에 커밋한다. `document_work`의 (source, document_id, document_version, stage, processor_version) 키를 먼저 선점한다. `stage=normalize`, `processor_version=norm-1`이며 두 모드는 키에서 제외한다. `normalized_documents`에 B의 전체 JSON, `document_company_matches`에 후보 순번별 결과, `document_outbox`에 발행할 JSON을 넣는다. 동시 경합에서 선점하지 못한 작업은 쓰기를 생략한다. 완료 기록은 트랜잭션 성공 시에만 보인다.
+6. [publisher.py](../app/document_worker/publisher.py)가 동일한 키로 `documents.normalized.{mode}`에 보낸다. 새 이벤트 ID와 정제본 ID, 수집 이벤트를 가리키는 `causation_id`를 사용한다. 두 모드와 null, 원문 참조, 본문 해시, 정제 버전을 보존한다. Kafka가 `acks=all`로 확인한 이후에만 발행 시각을 기록한다. 확인 유실 시 같은 이벤트 ID가 재전달될 수 있다. 청킹·분석은 각자 멱등 처리해야 한다.
+
+## 장애와 복구
+
+- 원문 접근 지연, 일시적인 파일·연결 장애, 타임아웃, HTTP 429·5xx는 최초 시도 후 1·2·4초 간격으로 재시도한다. 더 긴 `Retry-After`는 존중한다. 검색 응답 형식 오류와 영구 입력 오류는 즉시 격리한다. 병렬 중복과 재시도 도중 외부 호출은 반복될 수 있다.
+- 원문 레코드는 DB 커밋 또는 `dlt.normalize.{mode}` 발행 확인 후에만 다음 오프셋을 동기 커밋한다. 리밸런스 때 반환한 파티션의 늦은 결과는 오프셋에 반영하지 않는다. 커밋·DLT 발행 오류로 프로세스가 종료되면 원인을 해결하고 같은 명령으로 재시작한다.
+- v1 DLT의 `original_event`는 유효한 수집 이벤트여야 한다. **JSON 자체가 깨졌거나 필수 필드가 없으면** 형식을 임의로 채우지 않고 토픽·파티션·오프셋만 로그에 남기고 중단한다. 해당 레코드를 보존하고 생산자와 형식 복구 방법을 합의한다. 강제로 오프셋을 넘기지 않는다.
+- 장애 원인을 고친 뒤 아래 명령으로 정규화 실패 토픽만 읽는다. `replay.normalize.{mode}` 그룹은 재처리 성공 후 커밋하고, 재실패하면 위치를 유지한 채 종료한다. 계속 구독하므로 복구 후 지연이 0인지 확인하고 종료한다. 분석 실패는 분석 그룹만 처리하며 공통 정규화 토픽에 재발행하지 않는다.
+
+```sh
+uv run python -m app.document_worker replay backfill
+uv run python -m app.document_worker replay realtime
+```
+
+로그의 `success`, `duplicate`, `failed`, `retry`, `dlt`를 처리 경로별로 합산한다. `in_flight`는 할당된 파티션의 미완료 건수, `stock_api_in_flight`와 `stock_api_latency_ms`는 현재 종목 API 호출 수와 호출 시간이다. `lag`는 15초 주기로 정규화·재처리 그룹의 파티션별 지연이 확인될 때, `outbox_pending`은 30초마다 발행기가 기록한다. 청킹·분석 그룹의 지연은 인프라에서 해당 그룹의 커밋 위치로 확인한다.
+
+## 초기 백필
+
+```sh
+uv run python -m app.document_worker export completed.csv
+```
+
+새 파일 이름을 지정한다. 표준 출력의 `scope=all_normalized_versions`, UTC 스냅샷 시각 `as_of`, 고유 키 수 `keys`를 CSV와 함께 전달한다. UTF-8 헤더는 `source,document_id,document_version`이다. 모든 정제 버전의 동일 원문 키는 한 줄로 합친다. ID를 숫자로 바꿔 저장하지 않는다. 0건일 때만 헤더 한 줄이 유효하다. 수집기에서는 범위와 시각을 확인한 뒤 `python -m pipeline.backfill --completed completed.csv`로 대조한다.
+
+## 세션 D 검증
+
+테스트에서 운영 연결을 사용하지 않는다. 아래 명령은 `initdb`·`pg_ctl`이 있는 일반 사용자 환경에서 임시 Unix 소켓 전용 PostgreSQL을 만든다. 수집기 경로는 초기 백필 코드와 SQL이 포함된 체크아웃으로 지정한다.
+
+```sh
+uv run ruff check .
+uv run ruff format --check .
+uv run pytest -q
+TEST_DOCUMENT_POSTGRES=1 TEST_CRAWLER_ROOT="$CRAWLER_ROOT" uv run pytest -q tests/test_worker_backfill.py
+```
+
+Kafka 검증에는 사용하지 않는 포트 39626과 새 전용 프로젝트가 필요하다. `INFRA_ROOT`는 인프라 체크아웃 위치다. 아래 테스트는 실제 그룹의 오프셋을 커밋하므로 전용 브로커에서만 실행한다.
+
+```sh
+export KAFKA_HOST_PORT=39626
+export COMPOSE_PROJECT_NAME="worker-check-$$"
+docker compose -f "$INFRA_ROOT/compose.yml" --profile kafka up -d --wait kafka
+docker compose -f "$INFRA_ROOT/compose.yml" --profile kafka run --rm --no-deps kafka-init
+TEST_DOCUMENT_KAFKA=127.0.0.1:39626 TEST_DOCUMENT_POSTGRES=1 TEST_CRAWLER_ROOT="$CRAWLER_ROOT" uv run pytest -q
+docker compose -f "$INFRA_ROOT/compose.yml" --profile kafka down -v kafka
+```
+
+| 검증 | 관찰한 결과 |
+| --- | --- |
+| 실시간 동일 이벤트 10회와 버전 2 한 건 | 입력 11, 저장 2, 중복 9, 두 후속 그룹에서 같은 이벤트 각 2건 |
+| 백필 공시와 모의 API 503 | 최초 포함 4회 실패, DLT 1, 복구 후 저장 1, 두 그룹 각 1건 |
+| 동시 저장 6개, DB 커밋 전후 프로세스 강제 종료 | 경합 후 1건. 종료 직전·직후 각각 재수신 후 버전별 1건 |
+| 합성 뉴스 100건과 원공시·정정공시 | 정제본 및 후속 Outbox 각 102건. 문단 위치, 부정 표현, −3.2%, 표 단위 백만원, -1,200과 -1,250 및 정정 근거 대조 |
+| 실제 수집기 뷰·등록기와 완료 키 CSV | 과거 원문 2건 중 완료 1건 제외, 최초 등록 1건, 반복 등록 0건 |
+
+다음 통합 검증에서는 격리된 수집기 DB와 AI DB, 읽기 전용 ZIP, 활성 종목을 준비한 실제 백엔드를 연결한다. 수집기 발행기를 실행해 원문 키와 두 모드, 정제본과 대조 행, 발행 완료 시각, `chunk`·`analyze` 그룹의 이벤트 ID를 대조한다. 분석만 중단한 상태에서 백필 부하와 실시간 입력을 함께 넣고 파티션별 지연이 회복되는지 측정한다. 실제 모델 호출은 필요 없다.
