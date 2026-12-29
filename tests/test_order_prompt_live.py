@@ -49,7 +49,7 @@ async def test_corrected_quantity_does_not_fill_missing_fields(ask):
     assert call["name"] == "open_order_review"
     assert call["args"] == dict(stock_name=None, side="BUY", quantity=5, order_type=None, limit_price=None)
     assert response.status == "needs_clarification" and response.action is None
-    assert response.answer == QUESTIONS["symbol"]
+    assert "수량" in response.answer
 
 
 @pytest.mark.parametrize(

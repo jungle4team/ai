@@ -34,6 +34,9 @@ lookup_symbol은 "하닉 종목 코드가 뭐야?"처럼 코드 자체를 묻는
 
 - 가격과 주문 방식을 모두 생략하면 order_type과 limit_price 모두 null이다. 시장가로 추정하지 않는다.
   "카카오 2주 사줘" → open_order_review("카카오", "BUY", 2, null, null)
+  종목을 말하지 않은 "한 주 팔아줘"도 open_order_review(null, "SELL", 1, null, null)로 호출한다.
+  현재 차트의 종목을 추측하지 않는다. KRX, NXT 등 거래소는 종목명에서 제외한다.
+  도구가 프론트에 지정가 후보 조회를 요청한다. 모델은 가격을 만들거나 직접 주문 방식을 되묻지 않는다.
   가격을 잘못 말했거나 지정가만 언급했으면 order_type="LIMIT", limit_price=null로 보낸다.
 
 차트

@@ -54,3 +54,38 @@ async def test_failed_search_does_not_guess(monkeypatch, rows):
     monkeypatch.setattr(stocks, "market_data", fetch)
     with pytest.raises(ToolException, match="검색에 실패"):
         await review("카카오 두 주 매수")
+
+
+@pytest.mark.parametrize(
+    ("text", "name"),
+    [
+        ("삼성 2주 사줘", "삼성"),
+        ("모르는종목 2주 사줘", "모르는종목"),
+        ("카카오 2주 사줘", None),
+        ("카카오뱅크 2주 사줘", "카카오"),
+        ("카카오 삼전 2주 사줘", "카카오"),
+        ("카카오 2주 시장가 매수", "카카오"),
+        ("카카오 2주 주당 0원 매수", "카카오"),
+        ("카카오 2주 -1만원 매수", "카카오"),
+        ("카카오 2주 지정가 매수", "카카오"),
+        ("카카오 2주 사지 마", "카카오"),
+        ("2주 사줘 아니 취소", None),
+        ("2주 매수하고 2주 매도", None),
+        ("2주 팔아줘", None),
+        ("KRX NXT 2주 매수", None),
+        ("2.5주 매수", None),
+        ("3주 매수", None),
+        ("매수해 줘", None),
+    ],
+)
+async def test_no_reference_for_ambiguous_or_misread_orders(text, name):
+    with pytest.raises(ToolException):
+        await review(text, name, order_type=None)
+
+
+@pytest.mark.parametrize("verb", ["사줘", "사 주세요", "매수해 주세요"])
+async def test_reference_preserves_stock_code_and_venue(verb):
+    result = await review(f"넥스트레이드에서 005930 2주 {verb}", "005930", order_type=None)
+    assert result.action.type == "request_limit_reference"
+    assert result.action.params.symbol == "005930"
+    assert result.action.params.venue == "NXT"

@@ -32,7 +32,10 @@ def make_executor(
             return {"error": "요청한 기능을 실행하지 못했어요."}
 
         if name in client_tools:
-            if not isinstance(result, ClientToolResult) or result.action.type != name:
+            allowed = {name}
+            if name == "open_order_review":
+                allowed.add("request_limit_reference")
+            if not isinstance(result, ClientToolResult) or result.action.type not in allowed:
                 return {"error": "요청한 화면 동작을 확인하지 못했어요."}
             return {"action": result.action, "tool_answer": result.answer}
 

@@ -27,3 +27,21 @@ class OrderIntent(BaseModel):
         if self.order_type == "LIMIT":
             required.append("limit_price")
         return [field for field in required if getattr(self, field) is None]
+
+
+class LimitReference(BaseModel):
+    """프론트가 현재 계좌와 거래소에서 지정가 후보를 요청하는 데 필요한 조건."""
+
+    model_config = ConfigDict(strict=True, extra="forbid", frozen=True)
+
+    symbol_source: Literal["EXPLICIT", "CURRENT_CHART"]
+    symbol: str | None = Field(pattern=r"^[0-9A-Z]{6}$")
+    side: Literal["BUY", "SELL"]
+    quantity: PositiveInt
+    venue: Literal["KRX", "NXT"] | None
+
+    @model_validator(mode="after")
+    def check_source(self) -> Self:
+        if (self.symbol_source == "EXPLICIT") != (self.symbol is not None):
+            raise ValueError("종목을 직접 지정했을 때만 코드가 필요합니다.")
+        return self

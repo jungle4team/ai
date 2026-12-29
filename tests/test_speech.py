@@ -398,12 +398,21 @@ def test_repeat_before_flush_skips_order(voice_client, suffix):
     invoke.assert_not_awaited()
 
 
-@pytest.mark.parametrize(("side", "verb"), [("BUY", "사줘"), ("SELL", "팔아줘")])
-def test_price_omission_matches_voice_and_text(voice_client, market_backend, side, verb):
+@pytest.mark.parametrize(
+    ("text", "name", "side", "quantity", "venue"),
+    [
+        ("카카오 2주 사줘", "카카오", "BUY", 2, None),
+        ("카카오 NXT에서 두 주 팔아줘", "카카오", "SELL", 2, "NXT"),
+        ("한 주 사줘", None, "BUY", 1, None),
+        ("현재 차트에서 KRX로 3주 매도해 줘", None, "SELL", 3, "KRX"),
+    ],
+)
+def test_price_omission_matches_voice_and_text(
+    voice_client, market_backend, text, name, side, quantity, venue
+):
     client, ws, invoke = voice_client
-    text = f"카카오 2주 {verb}"
     invoke.return_value = order_call(
-        dict(stock_name="카카오", side=side, quantity=2, order_type=None, limit_price=None)
+        dict(stock_name=name, side=side, quantity=quantity, order_type=None, limit_price=None)
     )
     typed = client.post(
         "/agent/requests", json={"request_id": "typed", "conversation_id": "conv", "text": text}
@@ -411,7 +420,15 @@ def test_price_omission_matches_voice_and_text(voice_client, market_backend, sid
     start_turn(ws, text)
     spoken = ws.receive_json()
     for result in (typed, spoken):
-        assert result["status"] == "needs_clarification"
-        assert result["action"] is None
-        assert "시장가와 지정가" in result["answer"]
-    assert [r.url.path for r in market_backend] == ["/api/stocks"] * 2
+        assert result["status"] == "success"
+        assert result["action"] == {
+            "type": "request_limit_reference",
+            "params": {
+                "symbol_source": "EXPLICIT" if name else "CURRENT_CHART",
+                "symbol": "035720" if name else None,
+                "side": side,
+                "quantity": quantity,
+                "venue": venue,
+            },
+        }
+    assert [r.url.path for r in market_backend] == (["/api/stocks"] * 2 if name else [])

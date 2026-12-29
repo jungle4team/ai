@@ -61,16 +61,22 @@ _ORDER_WORDS = re.compile(
 _NUMBER = re.compile(r"[0-9,.영공일이삼사오육칠팔구십백천만억한두세네다섯여섯일곱여덟아홉열]+(?=주|원)")
 
 
-def matches_order_symbol(text: str, stock: Stock) -> bool:
+def without_stock(text: str, stock: Stock) -> str | None:
+    """원문에서 종목명·별칭·코드가 하나만 확인되면 이를 제외한 조건을 반환한다."""
     name = normalize(stock.name)
     names = {name} | {key for key, target in ALIASES.items() if target == name}
     # 코드 뒤에 공백으로 구분된 수량이 올 수 있어 공백 제거 전에 확인한다.
     code = rf"(?<![0-9A-Z]){stock.symbol}(?![0-9A-Z])"
     remaining, count = re.subn(code, " ", text.upper())
     if re.search(r"(?<![0-9A-Z])[0-9]{6}(?![0-9A-Z]|\s*(?:주|원|만|천))", remaining):
-        return False
+        return None
     remaining = normalize(remaining)
     if not count:
         pattern = "|".join(re.escape(n) for n in sorted(names, key=len, reverse=True))
         remaining, count = re.subn(pattern, "", remaining)
-    return count == 1 and not _ORDER_WORDS.sub("", _NUMBER.sub("", remaining))
+    return remaining if count == 1 else None
+
+
+def matches_order_symbol(text: str, stock: Stock) -> bool:
+    remaining = without_stock(text, stock)
+    return remaining is not None and not _ORDER_WORDS.sub("", _NUMBER.sub("", remaining))
