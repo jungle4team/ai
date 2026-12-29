@@ -1,0 +1,522 @@
+{
+  "news_live": {
+    "key": "PUBLISHER:101",
+    "collected": {
+      "schema_version": 1,
+      "event_id": "00000000-0000-4000-8000-00000000000a",
+      "event_type": "documents.collected",
+      "occurred_at": "2026-12-30T00:01:00Z",
+      "raw_ref": {
+        "document_type": "NEWS",
+        "source": "PUBLISHER",
+        "document_id": "101",
+        "document_version": 1
+      },
+      "collection_mode": "REALTIME",
+      "processing_mode": "REALTIME"
+    },
+    "request": {
+      "schema_version": 1,
+      "request_id": "00000000-0000-4000-8000-00000000000a",
+      "raw_ref": {
+        "document_type": "NEWS",
+        "source": "PUBLISHER",
+        "document_id": "101",
+        "document_version": 1
+      },
+      "normalizer_version": "norm-1",
+      "input": {
+        "title": "가상전자 실적 발표",
+        "publisher": "예시일보",
+        "url": "https://example.org/news/101",
+        "published_at": "2026-12-30T00:00:00Z",
+        "content": "<p>광고</p>\n<p>가상전자 매출은 1,250억 원으로 전년 대비 −3.2% 변동했다.</p>\n<p>가상전자는 계약을 체결하지 않았다.</p>"
+      }
+    },
+    "response": {
+      "schema_version": 1,
+      "request_id": "00000000-0000-4000-8000-00000000000a",
+      "raw_ref": {
+        "document_type": "NEWS",
+        "source": "PUBLISHER",
+        "document_id": "101",
+        "document_version": 1
+      },
+      "normalizer_version": "norm-1",
+      "body_hash": "2f78cea4d9422473620a2d253535bdf36e5e72ddf37c1010ea557113a8484a6a",
+      "blocks": [
+        {
+          "kind": "paragraph",
+          "section_path": [],
+          "text": "가상전자 매출은 1,250억 원으로 전년 대비 −3.2% 변동했다.",
+          "locator": {
+            "start": 13,
+            "end": 50
+          }
+        },
+        {
+          "kind": "paragraph",
+          "section_path": [],
+          "text": "가상전자는 계약을 체결하지 않았다.",
+          "locator": {
+            "start": 58,
+            "end": 77
+          }
+        }
+      ],
+      "company_candidates": [
+        {
+          "name": "가상전자",
+          "corp_code": null,
+          "stock_code": null,
+          "block_index": 0
+        }
+      ],
+      "disclosure": null
+    },
+    "normalized": {
+      "schema_version": 1,
+      "event_id": "00000000-0000-4000-8000-00000000000c",
+      "event_type": "documents.normalized",
+      "occurred_at": "2026-12-30T00:01:02Z",
+      "raw_ref": {
+        "document_type": "NEWS",
+        "source": "PUBLISHER",
+        "document_id": "101",
+        "document_version": 1
+      },
+      "collection_mode": "REALTIME",
+      "processing_mode": "REALTIME",
+      "causation_id": "00000000-0000-4000-8000-00000000000a",
+      "normalized_id": "00000000-0000-4000-8000-00000000000d",
+      "normalizer_version": "norm-1",
+      "body_hash": "2f78cea4d9422473620a2d253535bdf36e5e72ddf37c1010ea557113a8484a6a"
+    }
+  },
+  "news_initial": {
+    "key": "PUBLISHER:102",
+    "collected": {
+      "schema_version": 1,
+      "event_id": "00000000-0000-4000-8000-000000000014",
+      "event_type": "documents.collected",
+      "occurred_at": "2026-12-30T00:02:00Z",
+      "raw_ref": {
+        "document_type": "NEWS",
+        "source": "PUBLISHER",
+        "document_id": "102",
+        "document_version": 1
+      },
+      "collection_mode": "REALTIME",
+      "processing_mode": "BACKFILL"
+    },
+    "request": {
+      "schema_version": 1,
+      "request_id": "00000000-0000-4000-8000-000000000014",
+      "raw_ref": {
+        "document_type": "NEWS",
+        "source": "PUBLISHER",
+        "document_id": "102",
+        "document_version": 1
+      },
+      "normalizer_version": "norm-1",
+      "input": {
+        "title": "가상전자 실적 발표",
+        "publisher": "예시일보",
+        "url": "https://example.org/news/102",
+        "published_at": "2026-12-27T00:00:00Z",
+        "content": "<p>광고</p>\n<p>가상전자 매출은 1,250억 원으로 전년 대비 −3.2% 변동했다.</p>\n<p>가상전자는 계약을 체결하지 않았다.</p>"
+      }
+    },
+    "response": {
+      "schema_version": 1,
+      "request_id": "00000000-0000-4000-8000-000000000014",
+      "raw_ref": {
+        "document_type": "NEWS",
+        "source": "PUBLISHER",
+        "document_id": "102",
+        "document_version": 1
+      },
+      "normalizer_version": "norm-1",
+      "body_hash": "2f78cea4d9422473620a2d253535bdf36e5e72ddf37c1010ea557113a8484a6a",
+      "blocks": [
+        {
+          "kind": "paragraph",
+          "section_path": [],
+          "text": "가상전자 매출은 1,250억 원으로 전년 대비 −3.2% 변동했다.",
+          "locator": {
+            "start": 13,
+            "end": 50
+          }
+        },
+        {
+          "kind": "paragraph",
+          "section_path": [],
+          "text": "가상전자는 계약을 체결하지 않았다.",
+          "locator": {
+            "start": 58,
+            "end": 77
+          }
+        }
+      ],
+      "company_candidates": [
+        {
+          "name": "가상전자",
+          "corp_code": null,
+          "stock_code": null,
+          "block_index": 0
+        }
+      ],
+      "disclosure": null
+    },
+    "normalized": {
+      "schema_version": 1,
+      "event_id": "00000000-0000-4000-8000-000000000016",
+      "event_type": "documents.normalized",
+      "occurred_at": "2026-12-30T00:02:02Z",
+      "raw_ref": {
+        "document_type": "NEWS",
+        "source": "PUBLISHER",
+        "document_id": "102",
+        "document_version": 1
+      },
+      "collection_mode": "REALTIME",
+      "processing_mode": "BACKFILL",
+      "causation_id": "00000000-0000-4000-8000-000000000014",
+      "normalized_id": "00000000-0000-4000-8000-000000000017",
+      "normalizer_version": "norm-1",
+      "body_hash": "2f78cea4d9422473620a2d253535bdf36e5e72ddf37c1010ea557113a8484a6a"
+    }
+  },
+  "dart_original": {
+    "key": "DART:20261228000001",
+    "collected": {
+      "schema_version": 1,
+      "event_id": "00000000-0000-4000-8000-00000000001e",
+      "event_type": "documents.collected",
+      "occurred_at": "2026-12-30T00:03:00Z",
+      "raw_ref": {
+        "document_type": "DISCLOSURE",
+        "source": "DART",
+        "document_id": "20261228000001",
+        "document_version": 1
+      },
+      "collection_mode": "BACKFILL",
+      "processing_mode": "BACKFILL"
+    },
+    "request": {
+      "schema_version": 1,
+      "request_id": "00000000-0000-4000-8000-00000000001e",
+      "raw_ref": {
+        "document_type": "DISCLOSURE",
+        "source": "DART",
+        "document_id": "20261228000001",
+        "document_version": 1
+      },
+      "normalizer_version": "norm-1",
+      "input": {
+        "report_name": "단일판매·공급계약",
+        "corp_name": "가상전자",
+        "corp_code": "00000001",
+        "stock_code": "000001",
+        "receipt_date": "2026-12-28",
+        "published_at": null,
+        "archive": {
+          "relative_path": "2026-12-28/20261228000001.zip",
+          "size_bytes": 478,
+          "sha256": "31df48ce928b9d0129d1e9eac8c72d93565ba9f8b2e87db97f0ae2a3e65203d1"
+        }
+      }
+    },
+    "response": {
+      "schema_version": 1,
+      "request_id": "00000000-0000-4000-8000-00000000001e",
+      "raw_ref": {
+        "document_type": "DISCLOSURE",
+        "source": "DART",
+        "document_id": "20261228000001",
+        "document_version": 1
+      },
+      "normalizer_version": "norm-1",
+      "body_hash": "b25f51401945ae098e336d56e2463f80aa6b088f6ea04413210f689fe960b16b",
+      "blocks": [
+        {
+          "kind": "paragraph",
+          "section_path": [
+            "계약 내용"
+          ],
+          "text": "가상전자 공급계약 공시",
+          "locator": {
+            "entry": "20261228000001.xml",
+            "xpath": "/DOCUMENT/BODY/SECTION-1[1]/P[1]"
+          }
+        },
+        {
+          "kind": "table",
+          "section_path": [
+            "계약 내용"
+          ],
+          "title": "계약금액 변동",
+          "unit": "백만원",
+          "rows": 2,
+          "columns": 2,
+          "cells": [
+            {
+              "row": 0,
+              "column": 0,
+              "row_span": 1,
+              "column_span": 1,
+              "role": "COLUMN_HEADER",
+              "text": "항목"
+            },
+            {
+              "row": 0,
+              "column": 1,
+              "row_span": 1,
+              "column_span": 1,
+              "role": "COLUMN_HEADER",
+              "text": "금액"
+            },
+            {
+              "row": 1,
+              "column": 0,
+              "row_span": 1,
+              "column_span": 1,
+              "role": "ROW_HEADER",
+              "text": "계약금액 증감"
+            },
+            {
+              "row": 1,
+              "column": 1,
+              "row_span": 1,
+              "column_span": 1,
+              "role": "VALUE",
+              "text": "-1,200"
+            }
+          ],
+          "locator": {
+            "entry": "20261228000001.xml",
+            "xpath": "/DOCUMENT/BODY/SECTION-1[1]/TABLE[1]"
+          }
+        }
+      ],
+      "company_candidates": [
+        {
+          "name": "가상전자",
+          "corp_code": "00000001",
+          "stock_code": "000001",
+          "block_index": 0
+        }
+      ],
+      "disclosure": {
+        "report_name": "단일판매·공급계약",
+        "is_correction": false,
+        "original_filing_id": null,
+        "evidence_block": null
+      }
+    },
+    "normalized": {
+      "schema_version": 1,
+      "event_id": "00000000-0000-4000-8000-000000000020",
+      "event_type": "documents.normalized",
+      "occurred_at": "2026-12-30T00:03:02Z",
+      "raw_ref": {
+        "document_type": "DISCLOSURE",
+        "source": "DART",
+        "document_id": "20261228000001",
+        "document_version": 1
+      },
+      "collection_mode": "BACKFILL",
+      "processing_mode": "BACKFILL",
+      "causation_id": "00000000-0000-4000-8000-00000000001e",
+      "normalized_id": "00000000-0000-4000-8000-000000000021",
+      "normalizer_version": "norm-1",
+      "body_hash": "b25f51401945ae098e336d56e2463f80aa6b088f6ea04413210f689fe960b16b"
+    }
+  },
+  "dart_correction": {
+    "key": "DART:20261229000002",
+    "collected": {
+      "schema_version": 1,
+      "event_id": "00000000-0000-4000-8000-000000000028",
+      "event_type": "documents.collected",
+      "occurred_at": "2026-12-30T00:04:00Z",
+      "raw_ref": {
+        "document_type": "DISCLOSURE",
+        "source": "DART",
+        "document_id": "20261229000002",
+        "document_version": 1
+      },
+      "collection_mode": null,
+      "processing_mode": "BACKFILL"
+    },
+    "request": {
+      "schema_version": 1,
+      "request_id": "00000000-0000-4000-8000-000000000028",
+      "raw_ref": {
+        "document_type": "DISCLOSURE",
+        "source": "DART",
+        "document_id": "20261229000002",
+        "document_version": 1
+      },
+      "normalizer_version": "norm-1",
+      "input": {
+        "report_name": "[기재정정]단일판매·공급계약",
+        "corp_name": "가상전자",
+        "corp_code": "00000001",
+        "stock_code": "000001",
+        "receipt_date": "2026-12-29",
+        "published_at": null,
+        "archive": {
+          "relative_path": "2026-12-29/20261229000002.zip",
+          "size_bytes": 500,
+          "sha256": "92a2d27f068cce7af966e2021c8d89e36d7b0aed3b4d14d285648d9658f196ff"
+        }
+      }
+    },
+    "response": {
+      "schema_version": 1,
+      "request_id": "00000000-0000-4000-8000-000000000028",
+      "raw_ref": {
+        "document_type": "DISCLOSURE",
+        "source": "DART",
+        "document_id": "20261229000002",
+        "document_version": 1
+      },
+      "normalizer_version": "norm-1",
+      "body_hash": "1125d0b621f2d66a6d8862f0170df1304c4a96b3080aa645deeb738bc24ce827",
+      "blocks": [
+        {
+          "kind": "paragraph",
+          "section_path": [
+            "계약 내용"
+          ],
+          "text": "가상전자 정정 대상 접수번호 20261228000001",
+          "locator": {
+            "entry": "20261229000002.xml",
+            "xpath": "/DOCUMENT/BODY/SECTION-1[1]/P[1]"
+          }
+        },
+        {
+          "kind": "table",
+          "section_path": [
+            "계약 내용"
+          ],
+          "title": "계약금액 변동",
+          "unit": "백만원",
+          "rows": 2,
+          "columns": 2,
+          "cells": [
+            {
+              "row": 0,
+              "column": 0,
+              "row_span": 1,
+              "column_span": 1,
+              "role": "COLUMN_HEADER",
+              "text": "항목"
+            },
+            {
+              "row": 0,
+              "column": 1,
+              "row_span": 1,
+              "column_span": 1,
+              "role": "COLUMN_HEADER",
+              "text": "금액"
+            },
+            {
+              "row": 1,
+              "column": 0,
+              "row_span": 1,
+              "column_span": 1,
+              "role": "ROW_HEADER",
+              "text": "계약금액 증감"
+            },
+            {
+              "row": 1,
+              "column": 1,
+              "row_span": 1,
+              "column_span": 1,
+              "role": "VALUE",
+              "text": "-1,250"
+            }
+          ],
+          "locator": {
+            "entry": "20261229000002.xml",
+            "xpath": "/DOCUMENT/BODY/SECTION-1[1]/TABLE[1]"
+          }
+        }
+      ],
+      "company_candidates": [
+        {
+          "name": "가상전자",
+          "corp_code": "00000001",
+          "stock_code": "000001",
+          "block_index": 0
+        }
+      ],
+      "disclosure": {
+        "report_name": "[기재정정]단일판매·공급계약",
+        "is_correction": true,
+        "original_filing_id": "20261228000001",
+        "evidence_block": 0
+      }
+    },
+    "normalized": {
+      "schema_version": 1,
+      "event_id": "00000000-0000-4000-8000-00000000002a",
+      "event_type": "documents.normalized",
+      "occurred_at": "2026-12-30T00:04:02Z",
+      "raw_ref": {
+        "document_type": "DISCLOSURE",
+        "source": "DART",
+        "document_id": "20261229000002",
+        "document_version": 1
+      },
+      "collection_mode": null,
+      "processing_mode": "BACKFILL",
+      "causation_id": "00000000-0000-4000-8000-000000000028",
+      "normalized_id": "00000000-0000-4000-8000-00000000002b",
+      "normalizer_version": "norm-1",
+      "body_hash": "1125d0b621f2d66a6d8862f0170df1304c4a96b3080aa645deeb738bc24ce827"
+    }
+  },
+  "failure": {
+    "http_status": 503,
+    "error": {
+      "schema_version": 1,
+      "request_id": "00000000-0000-4000-8000-000000000014",
+      "code": "TEMPORARY_UNAVAILABLE",
+      "message": "정규화 서비스 일시 중단",
+      "retryable": true
+    },
+    "dlt": {
+      "schema_version": 1,
+      "stage": "normalize",
+      "original_topic": "documents.collected.backfill",
+      "partition": 1,
+      "offset": "42",
+      "attempts": 4,
+      "failed_at": "2026-12-30T00:02:15Z",
+      "error": {
+        "schema_version": 1,
+        "request_id": "00000000-0000-4000-8000-000000000014",
+        "code": "TEMPORARY_UNAVAILABLE",
+        "message": "정규화 서비스 일시 중단",
+        "retryable": true
+      },
+      "original_event": {
+        "schema_version": 1,
+        "event_id": "00000000-0000-4000-8000-000000000014",
+        "event_type": "documents.collected",
+        "occurred_at": "2026-12-30T00:02:00Z",
+        "raw_ref": {
+          "document_type": "NEWS",
+          "source": "PUBLISHER",
+          "document_id": "102",
+          "document_version": 1
+        },
+        "collection_mode": "REALTIME",
+        "processing_mode": "BACKFILL"
+      }
+    }
+  }
+}
