@@ -17,6 +17,7 @@ def _configured_model() -> ChatOpenAI | None:
     return ChatOpenAI(
         model=settings.openai_model,
         api_key=settings.openai_api_key,
+        use_responses_api=True,
         timeout=12,
         max_retries=0,
         store=False,

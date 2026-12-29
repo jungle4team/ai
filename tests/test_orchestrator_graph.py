@@ -1,4 +1,5 @@
 import json
+from functools import partial
 from unittest.mock import AsyncMock, Mock
 
 import httpx
@@ -11,6 +12,7 @@ from langchain_openai import ChatOpenAI
 from app.agents.trade.schemas import OrderIntent
 from app.common.order_form import apply_order_form
 from app.common.schemas import AgentRequest, ClientAction
+from app.orchestrator import service
 from app.orchestrator.graph import build_graph
 from app.orchestrator.service import orchestrate
 from app.tools import CLIENT_TOOLS, SERVER_TOOLS
@@ -247,46 +249,78 @@ def test_duplicate_tool_names_are_rejected_before_binding():
     model.bind_tools.assert_not_called()
 
 
-async def test_openai_tool_call_over_mock_http():
-    # 인증키나 외부 API 없이 실제 ChatOpenAI 직렬화와 결과 파싱까지 확인한다.
+@pytest.mark.parametrize(
+    ("text", "tool_name", "args"),
+    [
+        ("하닉 종목 코드 알려줘", "lookup_symbol", {"stock_name": "하닉"}),
+        (
+            "삼전 10주 주당 7만원 지정가로 매입해 줘",
+            "open_order_review",
+            {**BUY, "order_type": "LIMIT", "limit_price": 70000},
+        ),
+    ],
+)
+async def test_openai_responses_tool_call_over_mock_http(monkeypatch, tmp_path, text, tool_name, args):
+    # 로컬 .env나 유료 API 호출 없이 서버가 만드는 실제 요청 본문을 확인한다.
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("OPENAI_MODEL", raising=False)
+    monkeypatch.setenv("OPENAI_API_KEY", "test-only")
+    requests = []
+
     def respond(request: httpx.Request):
-        payload = json.loads(request.content)
-        functions = [t["function"] for t in payload["tools"]]
-        assert {f["name"] for f in functions} == {"open_order_review", "lookup_symbol", "update_chart"}
-        assert all(f["strict"] for f in functions)
-        schemas = {f["name"]: f["parameters"] for f in functions}
-        assert set(schemas["open_order_review"]["properties"]) == set(BUY)
-        assert set(schemas["lookup_symbol"]["properties"]) == {"stock_name"}
-        for schema in schemas.values():
-            assert set(schema["required"]) == set(schema["properties"])
-            assert schema["additionalProperties"] is False
-        assert payload["parallel_tool_calls"] is False
-        assert payload["store"] is False
-        assert payload["messages"][-1]["content"] == "하닉 종목 코드 알려줘"
-        assert "conv_001" not in request.content.decode()
-        function = {"name": "lookup_symbol", "arguments": json.dumps({"stock_name": "하닉"})}
-        message = {
-            "role": "assistant",
-            "content": None,
-            "tool_calls": [{"type": "function", "id": "c1", "function": function}],
-        }
+        requests.append(request)
         return httpx.Response(
             200,
             json={
-                "id": "chatcmpl-test",
-                "created": 0,
-                "model": "gpt-5-mini",
-                "object": "chat.completion",
-                "choices": [{"index": 0, "finish_reason": "tool_calls", "message": message}],
+                "id": "resp_test",
+                "object": "response",
+                "created_at": 1,
+                "model": "gpt-5.4-mini",
+                "status": "completed",
+                "output": [
+                    {
+                        "type": "function_call",
+                        "id": "fc_1",
+                        "call_id": "call_1",
+                        "name": tool_name,
+                        "arguments": json.dumps(args),
+                    }
+                ],
             },
         )
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
-        model = ChatOpenAI(
-            api_key="test-only", model="gpt-5-mini", http_async_client=client, max_retries=0, store=False
-        )
-        result = await orchestrate(request_for("하닉 종목 코드 알려줘"), model=model)
+        monkeypatch.setattr(service, "ChatOpenAI", partial(ChatOpenAI, http_async_client=client))
+        # 테스트용 클라이언트를 전역 캐시에 남기지 않는다.
+        model = service._configured_model.__wrapped__()
+        assert model is not None
+        result = await orchestrate(request_for(text), model=model)
+
+    (request,) = requests
+    assert request.method == "POST" and request.url.path == "/v1/responses"
+    payload = json.loads(request.content)
+    assert payload["model"] == "gpt-5.4-mini"
+    assert payload["store"] is False
+    assert payload["parallel_tool_calls"] is False
+    assert payload["input"][-1]["content"] == text
+    assert "conv_001" not in request.content.decode()
+    assert "req_001" not in request.content.decode()
+    functions = payload["tools"]
+    assert {f["name"] for f in functions} == {"open_order_review", "lookup_symbol", "update_chart"}
+    assert all(f["type"] == "function" and f["strict"] for f in functions)
+    schemas = {f["name"]: f["parameters"] for f in functions}
+    assert set(schemas["open_order_review"]["properties"]) == set(BUY)
+    assert set(schemas["lookup_symbol"]["properties"]) == {"stock_name"}
+    for schema in schemas.values():
+        assert set(schema["required"]) == set(schema["properties"])
+        assert schema["additionalProperties"] is False
 
     assert result.status == "success"
-    assert "000660" in result.answer
-    assert result.action is None
+    if tool_name == "lookup_symbol":
+        assert "000660" in result.answer
+        assert result.action is None
+    else:
+        assert result.action.type == "open_order_review"
+        assert result.action.params == OrderIntent(
+            symbol="005930", side="BUY", quantity=10, order_type="LIMIT", limit_price=70000
+        )
