@@ -21,11 +21,6 @@ def market_backend(monkeypatch):
     def respond(request):
         requests.append(request)
         assert request.method == "GET"
-        if request.url.path.endswith("/quotes"):
-            assert request.url.params["venue"] == "KRX"
-            symbol = request.url.path.split("/")[-2]
-            assert symbol in catalog
-            return httpx.Response(200, json={"data": {"symbol": symbol, "venue": "KRX", "price": 50000}})
         assert request.url.path == "/api/stocks"
         query = request.url.params["query"]
         rows = [

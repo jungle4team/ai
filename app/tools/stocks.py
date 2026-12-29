@@ -31,8 +31,8 @@ async def market_data(path: str, **params: str) -> object:
         return response.json()["data"]
 
 
-async def resolve_stock(stock_name: str) -> Stock:
-    term = normalize(stock_name)
+async def resolve_stock(stock_name: str | None) -> Stock:
+    term = normalize(stock_name or "")
     if not term or len(term) > 100:
         raise ToolException("어떤 종목인가요? 정확한 종목명이나 종목 코드를 말씀해 주세요.")
     query = ALIASES.get(term, term)
@@ -61,40 +61,16 @@ _ORDER_WORDS = re.compile(
 _NUMBER = re.compile(r"[0-9,.영공일이삼사오육칠팔구십백천만억한두세네다섯여섯일곱여덟아홉열]+(?=주|원)")
 
 
-def order_terms(text: str, stock: Stock) -> str:
-    """원문에서 일치한 종목 하나만 제거하고 가격 생략 여부를 검사할 조건을 돌려준다."""
+def matches_order_symbol(text: str, stock: Stock) -> bool:
     name = normalize(stock.name)
     names = {name} | {key for key, target in ALIASES.items() if target == name}
     # 코드 뒤에 공백으로 구분된 수량이 올 수 있어 공백 제거 전에 확인한다.
     code = rf"(?<![0-9A-Z]){stock.symbol}(?![0-9A-Z])"
     remaining, count = re.subn(code, " ", text.upper())
     if re.search(r"(?<![0-9A-Z])[0-9]{6}(?![0-9A-Z]|\s*(?:주|원|만|천))", remaining):
-        raise ToolException("종목 하나와 주문 조건을 다시 말씀해 주세요.")
+        return False
     remaining = normalize(remaining)
     if not count:
         pattern = "|".join(re.escape(n) for n in sorted(names, key=len, reverse=True))
         remaining, count = re.subn(pattern, "", remaining)
-    if count != 1 or _ORDER_WORDS.sub("", _NUMBER.sub("", remaining)):
-        raise ToolException("종목 하나와 주문 조건을 다시 말씀해 주세요.")
-    return remaining
-
-
-class Quote(BaseModel):
-    model_config = ConfigDict(strict=True)
-
-    symbol: str
-    venue: str
-    price: int = Field(gt=0)
-
-
-async def current_price(stock: Stock) -> int:
-    """주문 검토 직전에 해당 종목의 KRX 현재가를 새로 읽는다."""
-    venue = "KRX"
-    try:
-        data = await market_data(f"/api/stocks/{stock.symbol}/quotes", venue=venue)
-        quote = Quote.model_validate(data)
-        if quote.symbol != stock.symbol or quote.venue != venue:
-            raise ValueError("요청한 종목이나 거래소와 시세가 일치하지 않습니다.")
-    except (HTTPError, ValueError, TypeError, KeyError) as exc:
-        raise ToolException("현재가를 확인하지 못했어요. 주당 지정가를 말씀해 주세요.") from exc
-    return quote.price
+    return count == 1 and not _ORDER_WORDS.sub("", _NUMBER.sub("", remaining))

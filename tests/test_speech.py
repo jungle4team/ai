@@ -410,13 +410,8 @@ def test_price_omission_matches_voice_and_text(voice_client, market_backend, sid
     ).json()
     start_turn(ws, text)
     spoken = ws.receive_json()
-    assert (
-        typed["action"]
-        == spoken["action"]
-        == {
-            "type": "open_order_review",
-            "params": dict(symbol="035720", side=side, quantity=2, order_type="LIMIT", limit_price=50000),
-        }
-    )
-    assert "현재가" in spoken["answer"] and "50,000원" in typed["answer"]
-    assert [r.url.path for r in market_backend] == ["/api/stocks", "/api/stocks/035720/quotes"] * 2
+    for result in (typed, spoken):
+        assert result["status"] == "needs_clarification"
+        assert result["action"] is None
+        assert "시장가와 지정가" in result["answer"]
+    assert [r.url.path for r in market_backend] == ["/api/stocks"] * 2
