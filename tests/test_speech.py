@@ -165,3 +165,147 @@ def test_session_errors(monkeypatch, code):
         assert response.status_code == 502
         assert str(code) in response.json()["error"]
         assert "private" not in response.text
+
+
+BUY = "삼성전자 10주를 주당 7만 원에 지정가로 매수해 줘"
+SELL = "하이닉스 2주를 주당 20만 원에 지정가로 매도해 줘"
+BUY_ARGS = dict(stock_name="삼성전자", side="BUY", quantity=10, order_type="LIMIT", limit_price=70000)
+SELL_ARGS = dict(stock_name="하이닉스", side="SELL", quantity=2, order_type="LIMIT", limit_price=200000)
+
+
+def order_call(args):
+    from langchain_core.messages import AIMessage
+
+    return AIMessage(content="", tool_calls=[{"name": "open_order_review", "args": args, "id": "c1"}])
+
+
+@pytest.fixture
+def voice_client(monkeypatch):
+    from unittest.mock import AsyncMock, Mock
+
+    from app.orchestrator import service
+
+    model = Mock()
+    invoke = AsyncMock()
+    model.bind_tools.return_value.ainvoke = invoke
+    monkeypatch.setattr(service, "_configured_model", lambda: model)
+    with TestClient(app, base_url="http://localhost:5173") as client:
+        with client.websocket_connect("ws://localhost:5173" + URL + "/events", headers=HEADERS) as ws:
+            yield client, ws, invoke
+
+
+def start_turn(ws, text, end=1000, job="one"):
+    ws.send_json(delta(text, end))
+    assert ws.receive_json() == {"type": "caption", "text": text}
+    ws.send_json({**JOB, "delegation": {"target": "client", "id": job}, "offset_ms": end + 300})
+    started = ws.receive_json()
+    assert started["type"] == "request_started"
+    assert started["delegation_id"] == job
+    assert started["request_id"]
+    return started["request_id"]
+
+
+@pytest.mark.parametrize(("text", "args", "symbol"), [(BUY, BUY_ARGS, "005930"), (SELL, SELL_ARGS, "000660")])
+def test_voice_review_matches_text(voice_client, text, args, symbol):
+    client, ws, invoke = voice_client
+    invoke.return_value = order_call(args)
+    response = client.post(
+        "/agent/requests", json={"request_id": "typed", "conversation_id": "conv", "text": text}
+    ).json()
+    request_id = start_turn(ws, text)
+    result = ws.receive_json()
+    assert result == {
+        **response,
+        "request_id": request_id,
+        "type": "command",
+        "text": text,
+        "delegation_id": "one",
+        "repeat": False,
+    }
+    assert result["status"] == "success"
+    assert result["action"] == {
+        "type": "open_order_review",
+        "params": {"symbol": symbol, **{k: v for k, v in args.items() if k != "stock_name"}},
+    }
+    assert "접수" not in result["answer"] and "체결" not in result["answer"]
+    assert invoke.await_args.args[0][-1].content == text
+    ws.send_json(delta(text, 1000))
+    ws.send_json(JOB)
+    ws.send_json(delta("다시 읽어 줘", 3000))
+    assert ws.receive_json()["type"] == "caption"
+    assert ws.receive_json() == {
+        "type": "command",
+        "text": "다시 읽어 줘",
+        "delegation_id": None,
+        "repeat": True,
+    }
+    assert invoke.await_count == 2
+
+
+@pytest.mark.parametrize(
+    ("text", "args", "status", "hint"),
+    [
+        ("삼전 지정가 7만원 매수", {"quantity": None}, "needs_clarification", "몇 주"),
+        ("삼성 10주 지정가 7만원 매수", {"stock_name": "삼성"}, "needs_clarification", "종목"),
+        ("삼전 10주 시장가 매수", {}, "needs_clarification", "지정가"),
+        (BUY, {"order_type": "MARKET", "limit_price": None}, "needs_clarification", "지정가"),
+        ("삼전 지정가 7만원 매수", {}, "needs_clarification", "몇 주"),
+        ("삼전 10주 지정가 매수", {}, "needs_clarification", "주당"),
+        ("삼성 10주 지정가 7만원 매수", {}, "needs_clarification", "종목"),
+        (BUY, {"side": "SELL"}, "needs_clarification", "매수"),
+        ("삼전 1.0주 지정가 7만원 매수", {}, "needs_clarification", "정수"),
+        (BUY, {"quantity": 100}, "needs_clarification", "몇 주"),
+        (BUY, {"limit_price": 7000}, "needs_clarification", "주당"),
+        (BUY, {"quantity": 0}, "error", "입력값"),
+    ],
+)
+def test_voice_no_review(voice_client, text, args, status, hint):
+    _, ws, invoke = voice_client
+    invoke.return_value = order_call({**BUY_ARGS, **args})
+    request_id = start_turn(ws, text)
+    result = ws.receive_json()
+    assert result["request_id"] == request_id
+    assert result["status"] == status and hint in result["answer"]
+    assert result["action"] is None
+
+
+@pytest.mark.parametrize("next_text", ["취소해 줘", SELL])
+def test_pending_review_superseded(voice_client, next_text):
+    import asyncio
+
+    _, ws, invoke = voice_client
+
+    async def delayed(messages):
+        if messages[-1].content == BUY:
+            await asyncio.Event().wait()
+        return order_call(SELL_ARGS)
+
+    invoke.side_effect = delayed
+    first = start_turn(ws, BUY)
+    ws.send_json(delta(next_text, 3000))
+    assert ws.receive_json() == {"type": "request_cancelled", "request_id": first}
+    caption = ws.receive_json()
+    if next_text == SELL:
+        assert caption["text"] == SELL
+        ws.send_json({"type": JOB["type"], "delegation": {"target": "client", "id": "two"}})
+        second = ws.receive_json()
+        assert second["type"] == "request_started" and second["request_id"] != first
+        result = ws.receive_json()
+        assert result["request_id"] == second["request_id"]
+        assert result["action"]["params"]["side"] == "SELL"
+    else:
+        assert caption["text"] == LISTENING
+        ws.send_json(delta("네", 4000))
+        assert ws.receive_json() == {"type": "caption", "text": "네"}
+
+
+def test_repeat_before_flush_skips_order(voice_client):
+    _, ws, invoke = voice_client
+    ws.send_json(delta(BUY, 1000))
+    ws.send_json(JOB)
+    ws.send_json(delta(" 다시 듣기", 1500))
+    assert ws.receive_json()["type"] == "caption"
+    assert ws.receive_json()["type"] == "caption"
+    result = ws.receive_json()
+    assert result["repeat"] and "action" not in result and "request_id" not in result
+    invoke.assert_not_awaited()
