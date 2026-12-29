@@ -54,3 +54,31 @@ async def test_failed_search_does_not_guess(monkeypatch, rows):
     monkeypatch.setattr(stocks, "market_data", fetch)
     with pytest.raises(ToolException, match="검색에 실패"):
         await review("카카오 두 주 매수")
+
+
+async def test_quote_uses_resolved_symbol_and_krx(market_backend):
+    stock = await stocks.resolve_stock("카카오")
+    assert await stocks.current_price(stock) == 50_000
+    assert market_backend[-1].url.path == "/api/stocks/035720/quotes"
+    assert market_backend[-1].url.params["venue"] == "KRX"
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"symbol": "005930"},
+        {"venue": "NXT"},
+        {"price": None},
+        {"price": True},
+        {"price": "50000"},
+        {"price": 0},
+        {"price": -1},
+        {"price": 1.5},
+    ],
+)
+async def test_unusable_quote_requires_user_price(monkeypatch, changes):
+    stock = await stocks.resolve_stock("카카오")
+    data = {"symbol": stock.symbol, "venue": "KRX", "price": 50000}
+    monkeypatch.setattr(stocks, "market_data", AsyncMock(return_value=data | changes))
+    with pytest.raises(ToolException, match="주당 지정가"):
+        await stocks.current_price(stock)

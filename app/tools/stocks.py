@@ -74,3 +74,24 @@ def matches_order_symbol(text: str, stock: Stock) -> bool:
         pattern = "|".join(re.escape(n) for n in sorted(names, key=len, reverse=True))
         remaining, count = re.subn(pattern, "", remaining)
     return count == 1 and not _ORDER_WORDS.sub("", _NUMBER.sub("", remaining))
+
+
+class Quote(BaseModel):
+    model_config = ConfigDict(strict=True)
+
+    symbol: str
+    venue: str
+    price: int = Field(gt=0)
+
+
+async def current_price(stock: Stock) -> int:
+    """주문 검토 직전에 해당 종목의 KRX 현재가를 새로 읽는다."""
+    venue = "KRX"
+    try:
+        data = await market_data(f"/api/stocks/{stock.symbol}/quotes", venue=venue)
+        quote = Quote.model_validate(data)
+        if quote.symbol != stock.symbol or quote.venue != venue:
+            raise ValueError("요청한 종목이나 거래소와 시세가 일치하지 않습니다.")
+    except (HTTPError, ValueError, TypeError, KeyError) as exc:
+        raise ToolException("현재가를 확인하지 못했어요. 주당 지정가를 말씀해 주세요.") from exc
+    return quote.price
