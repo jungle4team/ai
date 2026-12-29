@@ -217,3 +217,37 @@ def test_plain_article_without_companies():
     assert result["normalizer_version"] == payload["normalizer_version"]
     assert result["company_candidates"] == []
     assert len(result["blocks"]) == 2
+
+
+def test_unrelated_reference(tmp_path, dart):
+    dart["input"]["report_name"] = "계약 종료"
+    write_zip(tmp_path, dart, "<P>최초 공시 접수번호 20261228000001</P>")
+    result = send(dart)["disclosure"]
+    assert result["is_correction"] is False
+    assert result["original_filing_id"] is None
+
+
+def test_table_evidence_and_no_unit(tmp_path, dart):
+    write_zip(
+        tmp_path,
+        dart,
+        """<P>가상전자</P><CAPTION>접수 현황</CAPTION>
+        <TABLE><TR><TD>정정 대상 접수번호</TD><TD>20261228000001</TD></TR></TABLE>""",
+    )
+    result = send(dart)
+    assert result["disclosure"]["evidence_block"] == 1
+    assert result["blocks"][1]["title"] == "접수 현황"
+    assert result["blocks"][1]["unit"] is None
+
+
+def test_missing_root(monkeypatch, dart):
+    monkeypatch.delenv("DART_ARCHIVE_ROOT")
+    dart["request_id"] = CASES["failure"]["error"]["request_id"]
+    assert send(dart, 503) == CASES["failure"]["error"]
+
+
+def test_not_a_zip(tmp_path, dart):
+    path = write_zip(tmp_path, dart, "<P>123</P>")
+    path.write_bytes(b"corrupt")
+    dart["input"]["archive"].update(size_bytes=7, sha256=sha256(b"corrupt").hexdigest())
+    assert send(dart, 422)["code"] == "INVALID_ARCHIVE"

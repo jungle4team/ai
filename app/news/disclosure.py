@@ -88,18 +88,20 @@ def walk(parent: Element, entry: str, path: str, section: list[str], depth: int 
         counts[node.tag] += 1
         xpath = f"{path}/{node.tag}[{counts[node.tag]}]"
         locator = Location(entry=entry, xpath=xpath)
+        before_table = index + 1 < len(parent) and parent[index + 1].tag == "TABLE"
         if node.tag == "TITLE":
+            if index > 0 and before_table:
+                title = text(node)
             continue
-        if node.tag == "P":
+        if node.tag in {"P", "CAPTION"}:
             value = text(node)
             if not value:
                 continue
-            if (
-                index + 1 < len(parent)
-                and parent[index + 1].tag == "TABLE"
-                and (match := UNIT.fullmatch(value))
-            ):
+            if before_table and (match := UNIT.fullmatch(value)):
                 title, unit = match.groups()
+                continue
+            if node.tag == "CAPTION" and before_table:
+                title = value
                 continue
             yield DartParagraph(section_path=section, text=value, locator=locator)
         elif node.tag == "TABLE":
@@ -116,20 +118,22 @@ def walk(parent: Element, entry: str, path: str, section: list[str], depth: int 
 def correction(request: DartRequest, texts: list[str]) -> Disclosure:
     report = request.input.report_name
     references = {}
+    marked = "정정" in report
     ambiguous = False
     for index, value in enumerate(texts):
         if match := REFERENCE.search(value):
+            marked |= "정정" in match.group()
             numbers = NUMBER.findall(value[match.end() :])
             if len(set(numbers)) != 1 or not NUMBER.match(value, match.end()):
                 ambiguous = True
             elif numbers:
                 references.setdefault(numbers[0], index)
     original = evidence = None
-    if not ambiguous and len(references) == 1 and request.raw_ref.document_id not in references:
+    if marked and not ambiguous and len(references) == 1 and request.raw_ref.document_id not in references:
         original, evidence = next(iter(references.items()))
     return Disclosure(
         report_name=report,
-        is_correction="정정" in report or original is not None,
+        is_correction=marked,
         original_filing_id=original,
         evidence_block=evidence,
     )
@@ -142,11 +146,12 @@ def normalize_dart(request: DartRequest) -> DartResponse:
     texts = [block_text(block) for block in blocks]
     company = request.input
     candidates = []
+    name = clean(company.corp_name)
     for index, value in enumerate(texts):
-        if clean(company.corp_name) and clean(company.corp_name) in value:
+        if name and name in value:
             candidates.append(
                 Candidate(
-                    name=clean(company.corp_name),
+                    name=name,
                     corp_code=company.corp_code,
                     stock_code=company.stock_code,
                     block_index=index,
