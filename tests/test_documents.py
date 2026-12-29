@@ -200,3 +200,20 @@ def test_escape(tmp_path, dart):
     for path in ("../a.zip", "/tmp/a.zip"):
         archive["relative_path"] = path
         assert send(dart, 422)["code"] == "INVALID_INPUT"
+
+
+def test_inline_credit_and_wrapped_html():
+    content = "<p>[예시일보 홍길동 기자] 기업은\n  +2% 상승했다. ⓒ 예시일보</p>"
+    (block,) = send(news(content))["blocks"]
+    assert block["text"] == "기업은 +2% 상승했다."
+    loc = block["locator"]
+    assert content[loc["start"] : loc["end"]] == "기업은\n  +2% 상승했다."
+
+
+def test_plain_article_without_companies():
+    payload = news("12월 30일 광고 매출은 감소하지 않았다.\n김민수 기자는 상황을 설명했다.")
+    payload["normalizer_version"] = "norm-1-test"
+    result = send(payload)
+    assert result["normalizer_version"] == payload["normalizer_version"]
+    assert result["company_candidates"] == []
+    assert len(result["blocks"]) == 2

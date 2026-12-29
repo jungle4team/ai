@@ -11,6 +11,10 @@ IGNORE = {"script", "style", "aside", "iframe", "noscript", "template", "head"}
 NOISE = re.compile(
     r"(?:^|[\s_-])(ad|ads|advert|advertisement|banner|byline|copyright|reporter)(?:$|[\s_-])", re.I
 )
+BRACKET_CREDIT = re.compile(r"^[\[(][^\])]{1,60}(?:기자|특파원)[\])]\s*")
+TRAILER = re.compile(
+    r"(?<!\s)\s+(?:[ⓒ©]|copyright\b|무단\s*전재.{0,40}금지|[가-힣]{2,5}\s*기자\s+[\w.+-]+@[\w.-]+$)", re.I
+)
 CREDIT = re.compile(
     r"^(?:[\[(][^\])]{1,40}[\])]\s*)?[가-힣]{2,5}\s*(?:특파원|기자)"
     r"(?:\s*[\w.+-]+@[\w.-]+)?(?:$|\s*[=:]\s*)"
@@ -22,7 +26,7 @@ FOOTER = re.compile(
 )
 COMPANY = re.compile(
     r"(?<!\w)([가-힣A-Za-z0-9]+(?:전자|산업|건설|화학|바이오|금융|제약|테크|에너지|반도체|자동차|"
-    r"홀딩스|은행|증권|하이닉스|통신|시스템즈))(?=$|[^\w]|은|는|이|가|과|와|의|에|를|을)"
+    r"홀딩스|은행|증권|통신|시스템즈))(?=$|[^\w]|은|는|이|가|과|와|의|에|를|을)"
 )
 
 
@@ -34,6 +38,7 @@ class ArticleParser(HTMLParser):
         self.content = content
         self.lines = [0, *(m.end() for m in re.finditer("\n", content))]
         self.hidden: list[str] = []
+        self.in_paragraph = False
         self.parts: list[tuple[int, str]] = []
         self.blocks: list[NewsParagraph] = []
 
@@ -44,6 +49,8 @@ class ArticleParser(HTMLParser):
     def handle_starttag(self, tag, attrs):
         if not self.hidden and tag in BOUNDARY:
             self.flush()
+        if not self.hidden and tag == "p":
+            self.in_paragraph = True
         labels = " ".join(v or "" for k, v in attrs if k in ("id", "class"))
         if tag not in VOID and (self.hidden or tag in IGNORE or NOISE.search(labels)):
             self.hidden.append(tag)
@@ -55,6 +62,8 @@ class ArticleParser(HTMLParser):
                     pass
         elif tag in BOUNDARY:
             self.flush()
+            if tag == "p":
+                self.in_paragraph = False
 
     def handle_data(self, data):
         if self.hidden:
@@ -62,7 +71,7 @@ class ArticleParser(HTMLParser):
         start = self.position()
         for line in data.splitlines(keepends=True):
             self.parts.append((start, line))
-            if line.endswith(("\r", "\n")):
+            if not self.in_paragraph and line.endswith(("\r", "\n")):
                 self.flush()
             start += len(line)
 
@@ -81,9 +90,12 @@ class ArticleParser(HTMLParser):
         parts, self.parts = self.parts, []
         raw = "".join(piece for _, piece in parts)
         left = len(raw) - len(raw.lstrip())
-        if match := CREDIT.match(raw[left:].rstrip()):
+        trimmed = raw.strip()
+        if match := BRACKET_CREDIT.match(trimmed) or CREDIT.match(trimmed):
             left += match.end()
         right = len(raw.rstrip())
+        if trailer := TRAILER.search(raw, left, right):
+            right = trailer.start()
         text = clean(unescape(raw[left:right]))
         if not text or FOOTER.match(text):
             return
