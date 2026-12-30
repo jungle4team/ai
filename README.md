@@ -74,7 +74,30 @@ HTTP 요청 형식이 잘못되면 모델 호출 전에 422로 거부한다. API
 | --- | --- | --- | --- |
 | `CLIENT_TOOLS` | [open_order_review](app/tools/client/trade.py) | 종목 별칭을 코드로 바꾸고 주문 조건을 검증해 `action` 생성 | 기존 주문 검토 화면에서 수정과 최종 확인 진행 |
 | `CLIENT_TOOLS` | [update_chart](app/tools/client/chart.py) | 종목명·봉 주기·지표·이동평균선 검증 | 종목 매칭 후 현재 차트에 반영 |
+| `CLIENT_TOOLS` | [control_screen](app/tools/client/screen.py) | 화면 조작을 말한 순서대로 1~6단계로 만들고 형식 검증 | 종목·탭 이름을 확인한 뒤 차례로 실행하고, 막힌 단계에서 멈춤 |
 | `SERVER_TOOLS` | [lookup_symbol](app/tools/server/market.py) | 시연용 목록에서 삼성전자 또는 SK하이닉스 종목 코드를 조회해 `answer` 생성 | 답변 안내 |
+
+#### 화면 조작 단계
+
+`control_screen`의 `params.steps`는 아래 `kind`만 담는다. 정의는 [schemas.py](app/agents/ui/schemas.py)에 있다. 차트만 바꾸는 요청은 기존 `update_chart`를 쓴다.
+
+| `kind` | 인자 | 예 |
+| --- | --- | --- |
+| `go_page` | `page`: home, account, my_tab, mypage, settings | “내 탭으로 이동해 줘” |
+| `show_stock` | `stock_name` | “삼성중공업 보여 줘” |
+| `compare_stocks` | `stock_name`(없으면 지금 종목), `other_name` | “삼성전자랑 하이닉스 비교해 줘” |
+| `set_chart` | `update_chart`의 인자. `frame`에 분봉·시간봉 추가 | “하이닉스 5분봉에 RSI 켜 줘” |
+| `set_chart_style` | `chart_type`, `support_lines` | “지지선이랑 저항선 그어 줘” |
+| `set_block` | `block`(화면에 보이는 이름), `action`: show, hide, enlarge, restore | “체결은 치워 줘” |
+| `open_tab` / `make_tab` | `name` / `name`, `blocks`, `from_usage` | “내 행동 패턴에 맞는 탭 만들어 줘” |
+| `set_flow_term` | `days`: 1, 5, 20 | “외국인이 한 달 동안 얼마나 샀어” |
+| `sort_home` | `key`, `descending` | “많이 떨어진 순서로 세워 줘” |
+| `set_watchlist` | `stock_name`, `on` | “카카오 관심종목에 넣어 줘” |
+| `set_theme`, `undo` | `theme` / 없음 | “방금 바꾼 거 되돌려 줘” |
+
+- 주문 단추가 있는 블록(주문, 오늘 주문), 거래소 변경, 탭 지우기는 넣지 않았다. 모델이 골라도 검증에서 거절된다.
+- `make_tab`의 `from_usage=true`는 사용자의 행동 기록으로 탭을 만들라는 표시다. 기록은 화면이 가지고 있으며 AI 서버로 보내지 않는다.
+- 실제 모델 확인: `RUN_LIVE_SCREEN_TESTS=1 uv run pytest tests/test_screen_prompt_live.py`. OpenAI 요금이 발생한다.
 
 예를 들어 “하닉 종목 코드 알려줘”는 아래 응답으로 끝난다.
 
@@ -246,7 +269,7 @@ GPT-Live 답변 전사는 수집하지 않는다. 위임과 전사를 브라우�
   화면 결과 대기 중에는 “잠깐”, “아니”, “말고” 같은 중단·정정은 즉시, 새 업무 명령은 발화가 확정될 때 `request_cancelled`를 보낸다.
   “빨리”, “됐어?”처럼 명령으로 확정되지 않은 발화나 다시 듣기는 화면 요청을 유지한다.
   프론트는 해당 ID의 진행 중인 초안을 중단하고 표시 직전에 최신 ID를 확인한다. 이미 열린 확인 창은 사용자가 직접 닫는다.
-- `command` 전송 후 주문 검토(`open_order_review`)는 최대 20초, 차트 변경(`update_chart`)은 최대 5초 기다린다.
+- `command` 전송 후 주문 검토(`open_order_review`)는 최대 20초, 차트 변경(`update_chart`)은 최대 5초, 화면 조작(`control_screen`)은 최대 15초 기다린다.
   시간 안에 결과가 오지 않으면 요청을 만료시키고 화면을 확인하도록 안내한다. 세션 제한 시간은 그대로 적용한다.
   취소·만료 후의 회신은 무시한다. 화면 동작을 자동 재시도하지 않는다.
 - “다시 알려 줘”는 서버가 직전 안내만 반복한다. 추가 오케스트레이터 호출이나 화면 명령이 없다.

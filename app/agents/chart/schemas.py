@@ -1,4 +1,4 @@
-from typing import Literal, Self
+from typing import Any, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -32,6 +32,17 @@ class ChartParams(BaseModel):
     clear_all: bool = Field(description="모든 지표를 끄라는 요청일 때만 true")
     ma_mode: Literal["add", "remove", "replace"] | None
     periods: list[int] = Field(description="이동평균선 기간 2~400일, 최대 5개. 없으면 빈 배열")
+
+    @model_validator(mode="before")
+    @classmethod
+    def merge_moving_average(cls, data: Any) -> Any:
+        """모델이 기간 추가와 이동평균선 켜기를 함께 보내면 같은 뜻이므로 기간 설정만 남긴다."""
+        if not isinstance(data, dict) or not data.get("periods"):
+            return data
+        enable = data.get("enable")
+        if data.get("ma_mode") not in ("add", "replace") or not isinstance(enable, list):
+            return data
+        return {**data, "enable": [name for name in enable if name != "이동평균선"]}
 
     @model_validator(mode="after")
     def validate_change(self) -> Self:

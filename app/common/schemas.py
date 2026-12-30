@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.agents.chart.schemas import ChartParams
 from app.agents.trade.schemas import OrderIntent
+from app.agents.ui.schemas import ScreenPlan
 
 
 class AgentRequest(BaseModel):
@@ -24,11 +25,15 @@ class ClientAction(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    type: Literal["open_order_review", "update_chart"]
-    params: OrderIntent | ChartParams
+    type: Literal["open_order_review", "update_chart", "control_screen"]
+    params: OrderIntent | ChartParams | ScreenPlan
 
     @model_validator(mode="after")
     def validate_params(self) -> Self:
+        if self.type == "control_screen":
+            if not isinstance(self.params, ScreenPlan):
+                raise ValueError("화면 조작 인자가 필요합니다.")
+            return self
         if self.type == "update_chart":
             if not isinstance(self.params, ChartParams):
                 raise ValueError("차트 변경 인자가 필요합니다.")

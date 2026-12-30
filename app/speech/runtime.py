@@ -16,7 +16,7 @@ from app.speech.stt import Turns
 
 logger = logging.getLogger(__name__)
 
-ACTION_TIMEOUTS = {"open_order_review": 20.0, "update_chart": 5.0}
+ACTION_TIMEOUTS = {"open_order_review": 20.0, "update_chart": 5.0, "control_screen": 15.0}
 TIMEOUT_MESSAGE = "화면에 반영됐는지 확인하지 못했어요. 화면을 확인해 주세요."
 NO_RESULT = "아직 안내한 결과가 없어요."
 
