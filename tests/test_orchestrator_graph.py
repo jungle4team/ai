@@ -307,7 +307,7 @@ async def test_openai_responses_tool_call_over_mock_http(monkeypatch, tmp_path, 
     assert "req_001" not in request.content.decode()
     functions = payload["tools"]
     names = {"open_order_review", "lookup_symbol", "update_chart", "control_screen"}
-        assert {f["name"] for f in functions} == names
+    assert {f["name"] for f in functions} == names
     assert all(f["type"] == "function" and f["strict"] for f in functions)
     schemas = {f["name"]: f["parameters"] for f in functions}
     assert set(schemas["open_order_review"]["properties"]) == set(BUY)
