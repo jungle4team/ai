@@ -1,19 +1,19 @@
-# 뉴스·공시 정규화 워커 이슈와 PR 분할안
+# 뉴스·공시 정규화 워커 이슈와 PR
 
-[기존 이슈 #26](https://github.com/jungle4team/ai/issues/26)의 요구사항 중 앞의 다섯 범위는 각각 새 이슈에 배정하고, #26은 마지막 조립과 통합 검증을 담당한다. 이슈마다 PR 한 개를 연결한다. 아래 순번은 리뷰 순서이며 GitHub 번호는 발급 후 기록한다. 각 PR의 종료 키워드는 담당 이슈 한 건에만 사용한다.
+[이슈 #26](https://github.com/jungle4team/ai/issues/26)은 Kafka 워커 조립과 통합 검증을 담당한다. 선행 작업 다섯 개를 하위 이슈로 분리하고 각 이슈에 PR 하나를 연결했다.
 
-| 순서 | 이슈 범위 | PR 브랜치 | 리뷰 기준 | 해당 변경의 마지막 커밋 |
-| --- | --- | --- | --- | --- |
-| 1 | 신규 · 원문 버전과 정제 함수 | `feat/document-version-input` | `feat/15-16-document-normalization` | `1e090f1` |
-| 2 | 신규 · 종목 대조 | `feat/document-stock-lookup` | 1번 브랜치 | `70a437e` |
-| 3 | 신규 · 정제 저장과 완료 키 | `feat/document-normalization-store` | 2번 브랜치 | `8eef32c` |
-| 4 | 신규 · 완료 이벤트 발행 | `feat/document-outbox-publisher` | 3번 브랜치 | `6e5fcc1` |
-| 5 | 신규 · 단계별 재시도와 격리 | `feat/document-failure-recovery` | 4번 브랜치 | `6b436e1` |
-| 6 | #26 · Kafka 실행과 통합 검증 | `feat/26-document-kafka-worker` | 5번 브랜치 | 현재 브랜치 끝 |
+| 순서 | 범위 | 담당 이슈 | PR | 작업 브랜치 | 선행 PR | 최초 분기점 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | 원문 조회·정제 | [#31](https://github.com/jungle4team/ai/issues/31) | [#36](https://github.com/jungle4team/ai/pull/36) | `feat/document-version-input` | #28 이후 #29와 #30 모두 | `1c6226e` |
+| 2 | 종목 대조 | [#32](https://github.com/jungle4team/ai/issues/32) | [#37](https://github.com/jungle4team/ai/pull/37) | `feat/document-stock-lookup` | #36 | `1e090f1` |
+| 3 | DB 저장·백필 CSV | [#33](https://github.com/jungle4team/ai/issues/33) | [#38](https://github.com/jungle4team/ai/pull/38) | `feat/document-normalization-store` | #37 | `70a437e` |
+| 4 | Outbox 발행 | [#34](https://github.com/jungle4team/ai/issues/34) | [#39](https://github.com/jungle4team/ai/pull/39) | `feat/document-outbox-publisher` | #38 | `8eef32c` |
+| 5 | 재시도·DLT 복구 | [#35](https://github.com/jungle4team/ai/issues/35) | [#40](https://github.com/jungle4team/ai/pull/40) | `feat/document-failure-recovery` | #39 | `6e5fcc1` |
+| 6 | Kafka 워커·통합 검증 | [#26](https://github.com/jungle4team/ai/issues/26) | [#41](https://github.com/jungle4team/ai/pull/41) | `feat/26-document-kafka-worker` | #40 | `6b436e1` |
 
-## 이슈와 PR 본문 초안
+**처음 설정한 base는 리뷰용이다.** #36은 `feat/15-16-document-normalization`을 기준으로 하고, #37~#41은 각각 직전 PR의 작업 브랜치를 기준으로 한다. 실제 병합 대상은 모두 `develop`이다.
 
-각 항목의 제목과 완료 조건은 이슈에, 작업 내용과 검증 결과는 대응하는 PR에 사용한다. 1~5번은 #26을 관련 이슈로만 참조하고 6번 PR에만 `Closes #26`을 사용한다.
+## 단계별 범위와 검증 결과
 
 ### 1. [feat] 수집 이벤트가 가리키는 원문 버전을 읽고 뉴스·공시 정제 함수 호출
 
@@ -60,6 +60,6 @@
 ## 병합 절차
 
 1. 기존 [#24](https://github.com/jungle4team/ai/pull/24)는 병합 없이 종료됐다. 기존 통합 브랜치의 `1c6226e`는 C 작업의 최초 분기점으로만 쓴다. #28 → (#29, #30) 순으로 두 파서까지 `develop`에 반영한다.
-2. 이후 1번부터 한 단계씩 최신 `origin/develop`에 올린다. 위의 리뷰 기준 브랜치에 바로 병합하지 않는다. 스쿼시 병합과 기준 변경 시 직전 브랜치의 **기존 커밋** 이후만 옮긴다. 예를 들어 1번은 `git rebase --onto origin/develop 1c6226e feat/document-version-input`, 1번 병합 후 2번은 `git rebase --onto origin/develop 1e090f1 feat/document-stock-lookup`이다. 각 단계마다 먼저 원격을 갱신하고 C 전용 작업 트리에서 실행한다.
+2. 이후 1번부터 한 단계씩 최신 `origin/develop`에 올린다. 리뷰 기준 브랜치에 바로 병합하지 않는다. 스쿼시 병합과 기준 변경 시 직전 브랜치의 **기존 커밋** 이후만 옮긴다. 예를 들어 1번은 `git rebase --onto origin/develop 1c6226e feat/document-version-input`, 1번 병합 후 2번은 `git rebase --onto origin/develop 1e090f1 feat/document-stock-lookup`이다. 각 단계마다 먼저 원격을 갱신하고 C 전용 작업 트리에서 실행한다.
 3. 다음 PR의 base가 `develop`인지 확인하고 `git diff --stat origin/develop...HEAD`에서 해당 이슈 변경만 남았는지 확인한다. #28과 같은 종목 예시는 중복 추가하지 않는다. 공통 계약과 HTTP 서버는 선행 PR의 내용을 유지한다.
 4. 각 단계에서 Ruff와 pytest를 통과한 뒤 순서대로 병합한다. 수집기는 기존 [#14](https://github.com/jungle4team/stock-news-crawler/pull/14) 대신 #18·#19·#20·#21을 기준으로 세션 D에서 연결한다.
