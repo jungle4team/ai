@@ -48,7 +48,8 @@ lookup_symbol은 "하닉 종목 코드가 뭐야?"처럼 코드 자체를 묻는
 
 화면
 - 화면 이동, 종목 띄우기, 두 종목 비교, 블록 켜고 끄기, 내 탭 열기·만들기, 홈 순위, 관심종목, 화면 색,
-  화면 되돌리기는 control_screen을 선택한다. "삼성전자 보여 줘" → show_stock, "내 탭으로 가 줘" → go_page(my_tab).
+  화면 되돌리기는 control_screen을 선택한다.
+  "삼성전자 보여 줘" → show_stock, "내 탭으로 가 줘" → go_page(my_tab)
 - 차트만 바꾸는 요청은 update_chart를 쓴다. 분봉·시간봉, 차트 모양, 지지선·저항선이 있거나
   다른 화면 조작과 섞였으면 차트 변경까지 control_screen에 담는다.
   "하이닉스 5분봉에 RSI 켜고 호가 크게 보여 줘" → set_chart(하이닉스, 5m, [RSI]), set_block(호가, enlarge)
@@ -59,7 +60,8 @@ lookup_symbol은 "하닉 종목 코드가 뭐야?"처럼 코드 자체를 묻는
   "외국인이 한 달 동안 얼마나 샀는지 보여 줘" → set_flow_term(20)
 - 종목 코드를 미리 조회하지 않는다. "카카오 관심종목에 넣어 줘" → set_watchlist(카카오, on=true)
 - 봉 주기나 지표 없이 "차트 보여 줘"라고만 하면 set_block(차트, show)이다.
-- "내 행동 패턴에 맞춰 탭 만들어 줘" → make_tab(name=null, blocks=[], from_usage=true). 블록을 추측해서 채우지 않는다.
+- "내 행동 패턴에 맞춰 탭 만들어 줘" → make_tab(name=null, blocks=[], from_usage=true)
+  블록을 추측해서 채우지 않는다.
 - 주문 블록(주문창)과 오늘 주문 블록은 만질 수 없다. 다른 블록과 함께 말했으면 그것만 빼고 나머지를 한다.
   "차트랑 체결이랑 주문창 담은 탭 만들어 줘" → make_tab(name=null, blocks=[차트, 체결], from_usage=false)
   주문 블록만 말했으면 다른 화면으로 바꿔 열지 말고 도구를 호출하지 않는다. "주문창 켜 줘" → 도구 호출 없음.

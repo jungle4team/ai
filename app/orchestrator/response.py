@@ -13,7 +13,8 @@ def build_response(state: OrchestratorState) -> dict[str, AgentResponse]:
         status, answer = "success", result
         action = state.get("action")
     else:
-        status, answer = "needs_clarification", "화면 이동, 차트와 내 탭 변경, 주문서 작성 또는 종목 코드 조회를 요청해 주세요."
+        status = "needs_clarification"
+        answer = "화면 이동, 차트와 내 탭 변경, 주문서 작성 또는 종목 코드 조회를 요청해 주세요."
 
     return {
         "response": AgentResponse(

@@ -20,7 +20,9 @@ SCREEN = {
     "내 계좌 화면 열어 줘": [{"kind": "go_page", "page": "account"}],
     "삼성중공업 보여 줘": [{"kind": "show_stock", "stock_name": "삼성중공업"}],
     "급락 점검 탭 열어 줘": [{"kind": "open_tab"}],
-    "내 행동 패턴을 바탕으로 나한테 잘 맞는 탭 하나 만들어 줘": [{"kind": "make_tab", "from_usage": True, "blocks": []}],
+    "내 행동 패턴을 바탕으로 나한테 잘 맞는 탭 하나 만들어 줘": [
+        {"kind": "make_tab", "from_usage": True, "blocks": []}
+    ],
     "내가 평소에 자주 보는 것들로 화면 꾸며 줘": [{"kind": "make_tab", "from_usage": True}],
     "차트랑 호가랑 수급 담은 탭을 단타용이라는 이름으로 만들어 줘": [
         {"kind": "make_tab", "name": "단타용", "blocks": ["차트", "호가", "누가 샀을까"], "from_usage": False}
@@ -37,8 +39,13 @@ SCREEN = {
     "캔들 말고 선으로 보여 줘": [{"kind": "set_chart_style", "chart_type": "line"}],
     "많이 떨어진 순서로 줄 세워 줘": [{"kind": "sort_home", "key": "change", "descending": False}],
     "카카오 관심종목에 넣어 줘": [{"kind": "set_watchlist", "stock_name": "카카오", "on": True}],
-    "삼성전자랑 하이닉스 비교해 줘": [{"kind": "compare_stocks", "stock_name": "삼성전자", "other_name": "하이닉스"}],
-    "화면 어둡게 하고 홈으로 가 줘": [{"kind": "set_theme", "theme": "dark"}, {"kind": "go_page", "page": "home"}],
+    "삼성전자랑 하이닉스 비교해 줘": [
+        {"kind": "compare_stocks", "stock_name": "삼성전자", "other_name": "하이닉스"}
+    ],
+    "화면 어둡게 하고 홈으로 가 줘": [
+        {"kind": "set_theme", "theme": "dark"},
+        {"kind": "go_page", "page": "home"},
+    ],
     "방금 바꾼 거 되돌려 줘": [{"kind": "undo"}],
 }
 FLOW = {"외국인이 최근 한 달 동안 얼마나 샀는지 보여 줘": 20}
