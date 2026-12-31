@@ -1,6 +1,15 @@
-from typing import Literal, Self
+from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, PositiveInt, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, PositiveInt, model_validator
+
+
+def validate_symbol(value: str) -> str:
+    if len(value) != 6 or not value.isascii() or not value.isalnum() or value != value.upper():
+        raise ValueError("종목 코드는 영문 대문자와 숫자 6자리여야 합니다.")
+    return value
+
+
+StockSymbol = Annotated[str, AfterValidator(validate_symbol)]
 
 
 class OrderIntent(BaseModel):
@@ -8,7 +17,7 @@ class OrderIntent(BaseModel):
 
     model_config = ConfigDict(strict=True, extra="forbid", frozen=True)
 
-    symbol: str | None = Field(default=None, pattern=r"^[0-9A-Z]{6}$")
+    symbol: StockSymbol | None = None
     side: Literal["BUY", "SELL"] | None = None
     quantity: PositiveInt | None = None  # 주
     order_type: Literal["LIMIT", "MARKET"] | None = None
@@ -27,3 +36,21 @@ class OrderIntent(BaseModel):
         if self.order_type == "LIMIT":
             required.append("limit_price")
         return [field for field in required if getattr(self, field) is None]
+
+
+class LimitReference(BaseModel):
+    """프론트가 현재 계좌와 거래소에서 지정가 후보를 요청하는 데 필요한 조건."""
+
+    model_config = ConfigDict(strict=True, extra="forbid", frozen=True)
+
+    symbol_source: Literal["EXPLICIT", "CURRENT_CHART"]
+    symbol: StockSymbol | None
+    side: Literal["BUY", "SELL"]
+    quantity: PositiveInt
+    venue: Literal["KRX", "NXT"] | None
+
+    @model_validator(mode="after")
+    def check_source(self) -> Self:
+        if (self.symbol_source == "EXPLICIT") != (self.symbol is not None):
+            raise ValueError("종목을 직접 지정했을 때만 코드가 필요합니다.")
+        return self

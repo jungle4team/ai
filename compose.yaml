@@ -13,6 +13,7 @@ services:
       - path: .env
         required: false
     environment:
+      BACKEND_BASE_URL: ${BACKEND_BASE_URL:-http://host.docker.internal:8080}
       WATCHFILES_FORCE_POLLING: "true"
     healthcheck:
       test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health', timeout=2)"]

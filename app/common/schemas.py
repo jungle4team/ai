@@ -5,7 +5,7 @@ from typing import Literal, Self
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.agents.chart.schemas import ChartParams
-from app.agents.trade.schemas import OrderIntent
+from app.agents.trade.schemas import LimitReference, OrderIntent
 
 
 class AgentRequest(BaseModel):
@@ -24,11 +24,15 @@ class ClientAction(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    type: Literal["open_order_review", "update_chart"]
-    params: OrderIntent | ChartParams
+    type: Literal["open_order_review", "request_limit_reference", "update_chart"]
+    params: OrderIntent | LimitReference | ChartParams
 
     @model_validator(mode="after")
     def validate_params(self) -> Self:
+        if self.type == "request_limit_reference":
+            if not isinstance(self.params, LimitReference):
+                raise ValueError("지정가 후보 조회 조건이 필요합니다.")
+            return self
         if self.type == "update_chart":
             if not isinstance(self.params, ChartParams):
                 raise ValueError("차트 변경 인자가 필요합니다.")

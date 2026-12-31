@@ -45,10 +45,11 @@ def test_action_type_and_params_must_match():
         ClientAction(type="open_order_review", params=action.params)
 
 
-def test_voice_filters_market_orders_and_reuses_conversation(monkeypatch):
+@pytest.mark.anyio
+async def test_voice_filters_market_orders_and_reuses_conversation(monkeypatch):
     from app.tools.client.trade import open_order_review
 
-    order = open_order_review.invoke(
+    order = await open_order_review.ainvoke(
         dict(stock_name="삼전", side="BUY", quantity=1, order_type="MARKET", limit_price=None)
     )
 

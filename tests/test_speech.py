@@ -316,7 +316,6 @@ def test_voice_review_matches_text(voice_client, text, args, symbol):
         ("삼성 10주 지정가 7만원 매수", {"stock_name": "삼성"}, "needs_clarification", "종목"),
         ("삼전 10주 지정가 매수", {"limit_price": None}, "needs_clarification", "주당"),
         ("삼전 10주 주당 7만 원 지정가", {"side": None}, "needs_clarification", "매수"),
-        ("삼전 10주 매수", {"order_type": None, "limit_price": None}, "needs_clarification", "지정가"),
         (
             "삼전 10주 시장가 매수",
             {"order_type": "MARKET", "limit_price": None},
@@ -397,3 +396,46 @@ def test_repeat_before_flush_skips_order(voice_client, suffix):
     result = ws.receive_json()
     assert result["repeat"] and "action" not in result and "request_id" not in result
     invoke.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    ("text", "name", "side", "quantity", "venue"),
+    [
+        ("카카오 2주 사줘", "카카오", "BUY", 2, None),
+        ("카카오 NXT에서 두 주 팔아줘", "카카오", "SELL", 2, "NXT"),
+        ("한 주 사줘", None, "BUY", 1, None),
+        ("현재 차트에서 KRX로 3주 매도해 줘", None, "SELL", 3, "KRX"),
+    ],
+)
+def test_price_omission_matches_voice_and_text(
+    voice_client, market_backend, text, name, side, quantity, venue
+):
+    client, ws, invoke = voice_client
+    invoke.return_value = order_call(
+        dict(
+            stock_name=name,
+            side=side,
+            quantity=quantity,
+            order_type="REFERENCE",
+            limit_price=None,
+            venue=venue,
+        )
+    )
+    typed = client.post(
+        "/agent/requests", json={"request_id": "typed", "conversation_id": "conv", "text": text}
+    ).json()
+    start_turn(ws, text)
+    spoken = ws.receive_json()
+    for result in (typed, spoken):
+        assert result["status"] == "success"
+        assert result["action"] == {
+            "type": "request_limit_reference",
+            "params": {
+                "symbol_source": "EXPLICIT" if name else "CURRENT_CHART",
+                "symbol": "035720" if name else None,
+                "side": side,
+                "quantity": quantity,
+                "venue": venue,
+            },
+        }
+    assert [r.url.path for r in market_backend] == (["/api/stocks"] * 2 if name else [])

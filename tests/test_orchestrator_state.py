@@ -62,3 +62,22 @@ def test_non_success_responses_cannot_carry_an_action(status):
     )
     with pytest.raises(ValidationError):
         AgentResponse(request_id="req_001", status=status, answer="처리하지 않았어요.", action=action)
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"symbol_source": "CURRENT_CHART"},
+        {"symbol": None},
+        {"symbol": "invalid"},
+        {"quantity": 0},
+        {"side": "UNKNOWN"},
+        {"venue": "SESSION"},
+        {"limit_price": 10000},
+        {"account_id": "123"},
+    ],
+)
+def test_invalid_reference_params_are_rejected(changes):
+    params = dict(symbol_source="EXPLICIT", symbol="035720", quantity=2, side="BUY", venue=None)
+    with pytest.raises(ValidationError):
+        ClientAction(type="request_limit_reference", params=params | changes)
