@@ -297,3 +297,288 @@ def test_garbled_publisher_is_not_a_foreign_language_story():
     publisher = payload["input"]["publisher"]
     payload["input"]["content"] = f"[{publisher}] 가상전자 실적 발표".encode().decode("mac_latin2")
     assert send(payload, 422)["code"] == "UNSUPPORTED_FORMAT"
+
+
+def assert_paragraphs(content, expected):
+    blocks = check_response(news(content))["blocks"]
+    cursor = 0
+    for block, (text, raw) in zip(blocks, expected, strict=True):
+        start = content.index(raw, cursor)
+        cursor = start + len(raw)
+        assert block["text"] == text
+        assert block["locator"] == {"start": start, "end": cursor}
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "올해는 PER<PBR 종목이 늘었다.",
+        "<A군 / 수능 수험생＞ “안경을 …",
+        "<B 부품업체 사장> “다 열면 안 된다.”",
+        "영화 <!여성 예술 혁명: 감춰진 역사>, <에이다>도 상영한다.",
+        "영화 <Source Code>가 재개봉한다.",
+        "저서 <Option B>에서 밝혔다.",
+        "드라마 <Small Town>이 방영된다.",
+        "앨범 <Body Talk>를 냈다.",
+        "신간 <Head First Java>가 나왔다.",
+        "전시 <Script Writing>이 열린다.",
+        "화보 <Style Now>를 공개했다.",
+        "미국 저작권청(U.S. Copyright Office)은 AI 생성물의 등록을 거부했다.",
+        "Digital Millennium Copyright Act 개정안이 발의됐다.",
+        "정부는 뉴스의 무단 전재 금지 조항을 신설했다.",
+        "협회는 기사 무단 전재 및 재배포 금지 원칙을 확인했다.",
+        "로고에 © 표시를 넣지 않았다고 밝혔다.",
+        "로고에 © 마크를 넣지 않았다고 밝혔다.",
+        "회사는 GoodNews paper © 상표를 출원했다.",
+        "The business failed due to copyright issues, causing losses to the company.",
+        "Ideas, copyright, and technology have been infringed.",
+        "[화면출처 Example Copyright Settlement Website]",
+        "지표는 </PBR 기준이다.",
+        "알림 <![속보] 가상전자",
+        "표시 <!-- 가상전자",
+        "질문 <?가상전자",
+        *(f"신곡 <{name}>을 발표했다." for name in ("Style", "Head", "Script", "Source", "Small", "Body")),
+    ],
+)
+def test_literal_news_line(line):
+    following = "가상전자는 계약을 체결했다."
+    assert_paragraphs(f"{line}\n{following}", [(line, line), (following, following)])
+
+
+def test_mixed_title_and_markup():
+    title = "책 <A new hope>를 냈다."
+    other = "펴낸 <sky와>에도 …"
+    assert_paragraphs(
+        f'<p>{title}</p><a href="/x">링크</a>\n{other}</sky와>',
+        [(title, title), ("링크", "링크"), (other, other)],
+    )
+
+
+def test_collected_html():
+    content = (
+        "<P>하나<BR>둘<br />셋<br>넷</P><p><b>다섯</b><hr /><hr ><i>여섯</i></p>"
+        '<li>일곱</li><tbody><tr><td style="padding: 0 10px 5px 2px;" align="center">여덟</td></tr></tbody>'
+        '<h2>아홉</h2><h3 data-path-to-node="8">열</h3><h1 dir="ltr" class="">열하나</h1>'
+        '<section dmcf-sid="u5nOQnEoD6"><strong style="color:inherit">열둘</strong></section>'
+        "<input type=“hidden” name=“title” value=“제목 글자”><img class=“” src=“https://…”>"
+        '<div class="ad">제외</div><span id="banner">제외</span>'
+    )
+    for tag in "script style head aside iframe noscript template".split():
+        content += f"<{tag}>제외</{tag}>"
+    expected = [(s, s) for s in "하나 둘 셋 넷".split()]
+    expected.append(("다섯여섯", "다섯</b><hr /><hr ><i>여섯"))
+    expected.extend((s, s) for s in "일곱 여덟 아홉 열 열하나 열둘 끝".split())
+    assert_paragraphs(content + "끝", expected)
+
+
+@pytest.mark.parametrize("separator", [" ", "\n"])
+@pytest.mark.parametrize(
+    ("footer", "inline", "standalone"),
+    [
+        ("<저작권자(c) 연합뉴스, 무단 전재-재배포, AI 학습 및 활용 금지>", "", ""),
+        ("<Copyright ⓒ 한국일보. All rights reserved. 무단 전재 및 재배포 금지>", "", ""),
+        (
+            "☞공감언론 뉴시스 [email protected] <저작권자ⓒ 공감언론 뉴시스통신사. 무단전재-재배포 금지.>",
+            "☞공감언론 뉴시스 [email protected]",
+            "",
+        ),
+        (
+            "제보는 카카오톡 okjebo <저작권자(c) 연합뉴스, 무단 전재-재배포, AI 학습 및 활용 금지"
+            "> 2026년12월29일 02시43분 송고",
+            "제보는 카카오톡 okjebo",
+            "",
+        ),
+        ("Copyright © NEWSIS.COM, 무단 전재 및 재배포 금지", "", ""),
+        ("© 한경매거진&북, 무단전재 및 재배포 금지", "", ""),
+        ("- ⓒ마이데일리(www.mydaily.co.kr).", "-", "-"),
+        ("Copyright ⓒ 서울신문 All rights reserved. 무단 전재-재배포, AI 학습 및 활용 금지", "", ""),
+        ("[저작권자(c) YTN 무단전재, 재배포 및 AI 데이터 활용 금지]", "", ""),
+        ("Copyright ⓒ 세계일보. 무단 전재 및 재배포 금지", "", ""),
+        (
+            "GoodNews paper ⓒ 국민일보(www.kmib.co.kr), 무단전재, 수집, 재배포 및 AI학습 이용 금지",
+            "GoodNews paper",
+            "GoodNews paper",
+        ),
+        ("Copyright Ⓒ SBS. All rights reserved. 무단 전재, 재배포 및 AI학습 이용 금지", "", ""),
+        ("<저작권자 ⓒ ‘존중받는 개인, 부강한 대한민국’ 시대신문, 무단전재 및 재배포 금지>", "", ""),
+        ("저작권자(c) 오마이뉴스(시민기자), 무단 전재 및 재배포 금지", "", ""),
+        ("오늘의 운세 © 무단전재 및 재배포 금지", "오늘의 운세", "오늘의 운세"),
+    ],
+)
+def test_collected_copyright(footer, inline, standalone, separator):
+    body = "가상전자는 계약을 체결했다."
+    expected = [body]
+    if separator == " " and inline:
+        expected = [f"{body} {inline}"]
+    elif separator == "\n" and standalone:
+        expected.append(standalone)
+    assert_paragraphs(body + separator + footer, [(line, line) for line in expected])
+
+
+@pytest.mark.parametrize("body", ["로고에 © 마크를 넣었다.", "Copyright Act 개정안이 발의됐다."])
+def test_copyright_in_sentence_before_notice(body):
+    assert_paragraphs(body + " Copyright © 예시신문 무단전재 금지", [(body, body)])
+
+
+def test_mydaily_trailing_notice():
+    content = (
+        '" 홍길동 기자 writer@example.org\n- ⓒ마이데일리(www.mydaily.co.kr).\n'
+        + " " * 40
+        + "무단전재&재배포 금지 -"
+    )
+    assert_paragraphs(content, [('"', '"'), ("-", "-")])
+
+
+@pytest.mark.parametrize(
+    "notice",
+    [
+        "Copyright 조선일보. All rights reserved.",
+        "무단전재 및 재배포 금지)",
+        "<저작권자 © 예시신문>",
+        "[저작권자 ⓒ 예시신문]",
+    ],
+)
+@pytest.mark.parametrize("separator", [" ", "\n"])
+def test_notice_ending(notice, separator):
+    body = "본문이다."
+    assert_paragraphs(body + separator + notice, [(body, body)])
+
+
+@pytest.mark.parametrize(
+    ("markup", "text"),
+    [
+        (
+            '<h2 style="box-sizing:border-box; margin:0px; font:700 22px / 1.28 Archivo, '
+            '"Helvetica Neue", Helvetica, Arial, sans-serif; text-wrap:pretty; color:#000000; '
+            'text-decoration-color:initial"> </h2>업계 관계자는 …',
+            "업계 관계자는 …",
+        ),
+        ('<iframe src="https://example.org/v" frameborder="0" allowfullscreen></iframe>', ""),
+        ('<div itemprop="articleBody" itemscope>본문이다.</div>', "본문이다."),
+        ('<video controls autoplay muted><source src="a.mp4"></video>', ""),
+        ('<a href="x"title="y">링크</a>', "링크"),
+        ("<table border=1 nowrap><tr><td nowrap>셀</td></tr></table>", "셀"),
+        ('<script type="module" nomodule>var a = "코드";</script>', ""),
+        ("<!-- 제외 --><p>내용</p>", "내용"),
+        ("<P><BR><br /><hr><li>항목", "항목"),
+    ],
+)
+def test_html_in_plain_news(markup, text):
+    body = "앞 문단"
+    expected = [(body, body)]
+    if text:
+        expected.append((text, text))
+    assert_paragraphs(body + "\n" + markup, expected)
+
+
+@pytest.mark.parametrize(
+    ("content", "text", "raw"),
+    [
+        # db91588 leaves the closing curly quote and bracket after the nested caption.
+        (
+            "<input type=“hidden” name=“caption” value=“회장이 현장 방문을 마친 뒤 답하고 있다. <연합뉴스>”>",
+            "”>",
+            "”>",
+        ),
+        ('<p><a href="x" title="<속보> 기사">링크</a> 본문이다.</p>', "링크 본문이다.", "링크</a> 본문이다."),
+        (
+            '본문이다.<img alt="<사진>" src="a.jpg"> 이어진다.',
+            "본문이다. 이어진다.",
+            '본문이다.<img alt="<사진>" src="a.jpg"> 이어진다.',
+        ),
+        ("긴단어<wbr>이어짐이다.", "긴단어이어짐이다.", "긴단어<wbr>이어짐이다."),
+        ("본문이다.<img> 끝.", "본문이다. 끝.", "본문이다.<img> 끝."),
+    ],
+)
+def test_html_attribute_and_void_offsets(content, text, raw):
+    assert_paragraphs(content, [(text, raw)])
+
+
+@pytest.mark.parametrize(
+    ("caption", "credit"),
+    [
+        ("", "© dongA.com All rights reserved."),
+        ("… 협연하고 있다.", "©반 클라이번 재단"),
+        ("필라델피아 오케스트라의 2024년 공연 모습.", "©Jeff Fusco"),
+        ("월하 역으로 출연 중이다.", "©CJ ENM"),
+        ("", "©CJ ENM"),
+        (
+            "파블로 피카소의 ‘독서’(1932)",
+            "©2026 Succession Pablo Picasso - SACK (Korea) <프랑스 국립피카소미술관>",
+        ),
+        ("", "© Victoria and Albert Museum, London <국립중앙박물관>"),
+        ("화면제공 : … 2026 Planet Labs PBC, Pléiades Neo", "© Airbus DS 2026"),
+        ("Today's Horoscope", "© Unauthorized reproduction or distribution prohibited."),
+        ("[Photo]", "©Getty Images (Unauthorized reproduction and redistribution prohibited)"),
+        ("▲'현대 커미션: 타렉 아투이: Hold' 전시 전경. (출처= Photo", "© Tate (Ben Fisher))"),
+        ("본문이다.", "© 2026 AFP"),
+        ("Body text.", "© Yonhap News Agency"),
+        ("Body text.", "Copyright The Korea Herald"),
+    ],
+)
+def test_photo_and_publisher_credits(caption, credit):
+    body = "앞 문단이다."
+    line = f"{caption} {credit}" if caption else credit
+    expected = [(body, body)]
+    if caption:
+        expected.append((caption, caption))
+    assert_paragraphs(body + "\n" + line, expected)
+
+
+def test_unfinished_declaration_before_html():
+    line = "알림 <![속보] 가상전자"
+    assert_paragraphs(f"{line}\n<p>다음 문단</p>", [(line, line), ("다음 문단", "다음 문단")])
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "PER<PBR 종목의 ROE=12%였다.",
+        "수익률 A<B 조건에서 성장률=4.7%다.",
+    ],
+)
+def test_unfinished_comparison_before_notice(line):
+    following = "가상전자는 계약을 체결했다."
+    content = f"{line}\n{following}\n<저작권자(c) 예시일보, 무단 전재 금지>"
+    assert_paragraphs(content, [(line, line), (following, following)])
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "The deal collapsed over copyright disputes.",
+        "He sued for copyright infringement in 2024.",
+        "They discussed copyright and AI at the forum.",
+        "Experts said Copyright law must change.",
+        "정부는 뉴스의 무단 전재 금지 조항을 2027.1.1부터 시행한다.",
+        "미국 Copyright Act 개정안은 2.5% 수수료를 규정한다.",
+        "로고에 © 표시를 넣은 제품이 3.5% 늘었다.",
+        "로고에 © 표시를 넣었어요.",
+        "신간 <Head First Java 2판>이 나왔다.",
+        "영화 <Body & Soul>을 상영한다.",
+        "영화 <Source Code: 비밀>을 상영한다.",
+        "전시 <Style 2028: 빛과 색>이 열린다.",
+    ],
+)
+def test_sentence_and_title_variants(line):
+    following = "가상전자는 계약을 체결했다."
+    assert_paragraphs(f"{line}\n{following}", [(line, line), (following, following)])
+
+
+@pytest.mark.parametrize(
+    "notice",
+    [
+        "© 무단 전재 및 재배포를 금지합니다.",
+        "Copyright by Example News.",
+        "Copyright by international news service.",
+    ],
+)
+@pytest.mark.parametrize("separator", [" ", "\n"])
+def test_complete_rights_notice(notice, separator):
+    body = "본문이다."
+    assert_paragraphs(body + separator + notice, [(body, body)])
+
+
+def test_multiline_markup_with_nested_brackets():
+    content = '<p><a href="x"\n title="<속보> 기사">링크</a> 본문이다.</p>'
+    assert_paragraphs(content, [("링크 본문이다.", "링크</a> 본문이다.")])

@@ -15,6 +15,12 @@ MARKUP = BOUNDARY | set(
 CLOSING_TAG = re.compile(r"</\s*([A-Za-z][\w:.-]*)\s*>")
 # HTMLParser accepts ratios and title words as attributes of <p> or <a>.
 ANGLE_TEXT = re.compile(r"<[A-Z]+(?:/[A-Z]+| [A-Z][a-z][^<>]*)>")
+# Inspect only the prefix before a nested bracket. HTMLParser handles quoted
+# attributes, including values that contain '<' or '>'.
+TAG_PREFIX = re.compile(r"<([^<>]*)")
+OPEN_ATTRIBUTE = re.compile(r"""=\s*(?:"[^"]*|'[^']*|“[^”]*|‘[^’]*)\Z""")
+TITLE_WORDS = re.compile(r"(?:[A-Z][a-z]*(?: [\w&:+'’.,!?-]+)+|[A-Za-z]+[가-힣]+)")
+COMPLETE_MARKUP = re.compile(r"<[^<>]*>")
 NOISE = re.compile(
     r"(?:^|[\s_-])(ad|ads|advert|advertisement|banner|byline|copyright|reporter)(?:$|[\s_-])", re.I
 )
@@ -67,9 +73,25 @@ SPORTS_CONTACT = re.compile(r"[.!?…] (?P<email>[\w.+-]+@sportsseoul\.com)$", r
 PHOTO_CONTACT = re.compile(
     r"\d{4}\.\d{1,2}\.\d{1,2}(?: \[[^\]]{1,30}기자단\])? (?P<email>[\w.+-]+@yna\.co\.kr)$", re.I
 )
+# Keep the usual credit cutoffs unless the marker is part of a sentence.
+# A Korean predicate, English list/clause, or bracketed English title can
+# continue past the marker. Bound lookahead to the current sentence.
+# A dot between digits belongs to a date or decimal, not a sentence boundary.
+KOREAN_CLAUSE = r"(?:[^.!?。\n©ⓒ]|(?<=\d)\.(?=\d)){1,120}[가-힣][다요][.!?]"
+# A lowercase continuation ending in sentence punctuation differs from a
+# publisher name. Keep explicit attribution and rights notices as cutoffs.
+ENGLISH_CLAUSE = (
+    r"(?-i:copyright(?:,| [a-z]+,)\s+[a-z])"
+    r"|copyright(?!\s+(?:by\b|all rights reserved\b))"
+    r"(?-i:\s+[a-z][^.!?\n©ⓒ]{0,120}[.!?](?=\s|\Z))"
+)
+REPRINT_NOTICE = r"\s*무단\s*전재\b.{0,40}금지(?:합니다)?[.!]?\s*\Z"
+BRACKETED_TITLE = r"(?-i:(?: [A-Z][a-z]+){1,8}\])"
 COPYRIGHT = (
-    r"(?:[ⓒ©]|copyright\b|[<\[]?(?:저작권자|copyright)\s*(?:\(c\)|[ⓒ©:：])"
-    r"|무단\s*전재\b.{0,40}금지(?:합니다)?\b)"
+    rf"(?:ⓒ|©(?={REPRINT_NOTICE})|©(?!{KOREAN_CLAUSE})"
+    rf"|(?!{ENGLISH_CLAUSE})copyright\b(?!{KOREAN_CLAUSE}|{BRACKETED_TITLE})"
+    r"|[<\[]?(?:저작권자|copyright)\s*(?:\(c\)|[ⓒ©:：])"
+    rf"|무단\s*전재\b.{{0,40}}금지(?:합니다)?\b(?!{KOREAN_CLAUSE}))"
 )
 TRAILER = re.compile(rf"(?<!\s)\s+{COPYRIGHT}", re.I)
 INLINE_CREDIT = re.compile(rf"(?<!\s)\s+[가-힣]{{2,5}}\s*기자\s+{EMAIL}$", re.I)
@@ -91,7 +113,9 @@ class ArticleParser(HTMLParser):
         super().__init__(convert_charrefs=False)
         self.content = content
         self.lines = [0, *(m.end() for m in re.finditer("\n", content))]
-        self.paired_tags = {name.lower() for name in CLOSING_TAG.findall(content)}
+        self.last_close = {m[1].lower(): m.start() for m in CLOSING_TAG.finditer(content)}
+        self.last_bracket = content.rfind(">")
+        self.last_comment_end = content.rfind("-->")
         self.hidden: list[str] = []
         self.in_paragraph = False
         self.parts: list[tuple[int, str]] = []
@@ -131,6 +155,56 @@ class ArticleParser(HTMLParser):
         line, col = self.getpos()
         return self.lines[line - 1] + col
 
+    def literal_bracket(self, i):
+        # Consume only '<' so later markup, entities and newlines retain their offsets.
+        self.handle_data("<")
+        return i + 1
+
+    def parse_starttag(self, i):
+        if i >= self.last_bracket:
+            return self.literal_bracket(i)
+        prefix = TAG_PREFIX.match(self.rawdata, i)
+        words = prefix[1]
+        # A second '<' starts a new candidate unless it is inside a quoted value.
+        if self.rawdata[prefix.end()] == "<" and not OPEN_ATTRIBUTE.search(words):
+            return self.literal_bracket(i)
+        if "=" not in words:
+            # Decide before HTMLParser can switch into script/style mode.
+            if TITLE_WORDS.fullmatch(words) or (
+                words.istitle()
+                and words.isalpha()
+                and len(words) > 1
+                and words.lower() not in BOUNDARY
+                and self.last_close.get(words.lower(), -1) < i
+            ):
+                return self.literal_bracket(i)
+        end = super().parse_starttag(i)
+        return end if end >= 0 else self.literal_bracket(i)
+
+    def parse_endtag(self, i):
+        if COMPLETE_MARKUP.match(self.rawdata, i):
+            return super().parse_endtag(i)
+        return self.literal_bracket(i)
+
+    def parse_comment(self, i, report=True):
+        if i + 4 <= self.last_comment_end:
+            return super().parse_comment(i, report)
+        return self.literal_bracket(i)
+
+    def parse_pi(self, i):
+        if COMPLETE_MARKUP.match(self.rawdata, i):
+            return super().parse_pi(i)
+        return self.literal_bracket(i)
+
+    def parse_html_declaration(self, i):
+        if self.rawdata.startswith("<!--", i):
+            return self.parse_comment(i)
+        if COMPLETE_MARKUP.match(self.rawdata, i) and not re.match(r"[가-힣]", self.rawdata[i + 2]):
+            end = super().parse_html_declaration(i)
+            if end >= 0:
+                return end
+        return self.literal_bracket(i)
+
     def handle_starttag(self, tag, attrs):
         # HTMLParser also reports literal titles such as <ABC, 기업의 미래> as start tags.
         raw = self.get_starttag_text()
@@ -141,7 +215,7 @@ class ArticleParser(HTMLParser):
             and not raw.endswith("/>")
             and not FOOTER.match(raw)
             and not any(value is not None for _, value in attrs)
-            and ((tag not in MARKUP and tag not in self.paired_tags) or ANGLE_TEXT.fullmatch(raw))
+            and ((tag not in MARKUP and tag not in self.last_close) or ANGLE_TEXT.fullmatch(raw))
         ):
             self.handle_data(raw)
             return
@@ -189,6 +263,9 @@ class ArticleParser(HTMLParser):
         raw = "".join(piece for _, piece in parts)
         left = len(raw) - len(raw.lstrip())
         right = len(raw.rstrip())
+        # Avoid splitting a bracketed notice at its own copyright symbol.
+        if raw.startswith(("<저작권자", "[저작권자"), left) and FOOTER.match(raw[left:right]):
+            return
         if trailer := TRAILER.search(raw, left, right):
             right = trailer.start()
         trimmed = raw[left:right]
