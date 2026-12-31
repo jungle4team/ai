@@ -304,6 +304,7 @@ check_document() {
 
 [normalize_dart](app/news/disclosure.py)는 [ZIP 검증](app/news/archive.py) 후 DOCUMENT/BODY 아래 P와 TABLE을 순서대로 읽는다.
 접수일·접수번호와 맞는 경로만 열고 심볼릭 링크와 DTD를 거부한다. ZIP 크기와 SHA-256, 대상 XML의 CRC를 검사한다.
+대상 XML은 STORED(무압축)와 DEFLATE만 지원하며 실제 해제 크기가 선언값과 일치해야 한다.
 루트 미설정·파일 접근 지연은 503, 손상·미지원 형식·빈 본문은 422다. ZIP과 XML은 각각 최대 64 MiB, 표는
 최대 100만 칸, 본문 탐색 깊이는 100단계로 제한한다. 표 위 단위와 제목을 복원하고 기업명이 등장하는 첫 블록을
 후보 근거로 사용한다. 정정 대상이 모호하면 원접수번호와 근거 인덱스는 null이다.

@@ -7,7 +7,7 @@ from contextlib import ExitStack
 from hashlib import sha256
 from io import BytesIO
 from xml.etree import ElementTree as ET
-from zipfile import BadZipFile, ZipFile
+from zipfile import ZIP_DEFLATED, ZIP_STORED, BadZipFile, ZipFile, ZipInfo
 
 from .common import NormalizationError
 from .schemas import DartRequest
@@ -59,18 +59,37 @@ class DocumentBuilder(ET.TreeBuilder):
         raise NormalizationError("UNSUPPORTED_FORMAT")
 
 
+def read_member(archive: ZipFile, stream: BytesIO, entry: ZipInfo) -> bytes:
+    if entry.file_size > MAX_BYTES or entry.flag_bits & 1:
+        raise NormalizationError("UNSUPPORTED_FORMAT")
+    if entry.compress_type == ZIP_STORED:
+        if entry.compress_size != entry.file_size:
+            raise NormalizationError("INVALID_ARCHIVE")
+        return archive.read(entry)
+    if entry.compress_type != ZIP_DEFLATED:
+        raise NormalizationError("UNSUPPORTED_FORMAT")
+
+    with archive.open(entry):
+        start = stream.tell()
+        compressed = stream.getbuffer()[start : start + entry.compress_size]
+        inflater = zlib.decompressobj(-zlib.MAX_WBITS)
+        xml = inflater.decompress(compressed, entry.file_size + 1)
+        if not inflater.eof or len(xml) != entry.file_size or zlib.crc32(xml) != entry.CRC:
+            raise NormalizationError("INVALID_ARCHIVE")
+        return xml
+
+
 def read_document(request: DartRequest) -> tuple[str, ET.Element]:
     data = read_archive(request)
     expected = request.raw_ref.document_id + ".xml"
     try:
-        with ZipFile(BytesIO(data)) as archive:
+        stream = BytesIO(data)
+        with ZipFile(stream) as archive:
             matches = [i for i in archive.infolist() if i.orig_filename.lower() == expected]
             if len(matches) != 1:
                 raise NormalizationError("INVALID_ARCHIVE")
             entry = matches[0]
-            if entry.file_size > MAX_BYTES or entry.flag_bits & 1:
-                raise NormalizationError("UNSUPPORTED_FORMAT")
-            xml = archive.read(entry)  # Read to EOF to validate the member CRC.
+            xml = read_member(archive, stream, entry)
     except NotImplementedError as exc:
         raise NormalizationError("UNSUPPORTED_FORMAT") from exc
     except (BadZipFile, EOFError, OSError, ValueError, zlib.error, struct.error) as exc:

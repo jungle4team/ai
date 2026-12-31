@@ -1,9 +1,12 @@
 from copy import deepcopy
 from hashlib import sha256
-from zipfile import ZipFile
+from struct import pack_into
+from zipfile import ZIP_BZIP2, ZIP_DEFLATED, ZIP_LZMA, ZIP_STORED, ZipFile
+from zlib import crc32
 
 import pytest
 
+from app.news import archive
 from app.news.disclosure import normalize_dart
 from app.news.schemas import DartRequest
 from tests.document_samples import CASES, ROOT, send
@@ -40,6 +43,42 @@ def write_zip(tmp_path, dart, body, *, name=None, prefix="", corrupt=False):
         path.write_bytes(path.read_bytes().replace(b"123", b"124"))
     archive.update(size_bytes=path.stat().st_size, sha256=sha256(path.read_bytes()).hexdigest())
     return path
+
+
+def write_member(tmp_path, dart, method, payload, mutate):
+    metadata = dart["input"]["archive"]
+    path = tmp_path / metadata["relative_path"]
+    path.parent.mkdir()
+    name = dart["raw_ref"]["document_id"] + ".XML"
+    with ZipFile(path, "w", compression=method) as out:
+        out.writestr(name, payload)
+    data = bytearray(path.read_bytes())
+    mutate(data, 30 + len(name))
+    path.write_bytes(data)
+    metadata.update(size_bytes=len(data), sha256=sha256(data).hexdigest())
+
+
+@pytest.mark.parametrize("method", [ZIP_STORED, ZIP_DEFLATED, ZIP_BZIP2, ZIP_LZMA])
+def test_false_member_size(tmp_path, dart, monkeypatch, method):
+    monkeypatch.setattr(archive, "MAX_BYTES", 4096)
+    xml = b"<DOCUMENT><BODY><P>123</P></BODY></DOCUMENT>"
+
+    def forge(data, offset):
+        central = data.rindex(b"PK\x01\x02")
+        pack_into("<I", data, central + 16, crc32(xml))
+        pack_into("<I", data, central + 24, len(xml))
+
+    padding = 100 if method == ZIP_STORED else 1024 * 1024
+    write_member(tmp_path, dart, method, xml + b" " * padding, forge)
+    assert send(dart, 422)["code"] in {"INVALID_ARCHIVE", "UNSUPPORTED_FORMAT"}
+
+
+def test_corrupt_lzma(tmp_path, dart):
+    def corrupt(data, offset):
+        data[offset + 9] ^= 255
+
+    write_member(tmp_path, dart, ZIP_LZMA, b"<DOCUMENT><BODY><P>123</P></BODY></DOCUMENT>", corrupt)
+    assert send(dart, 422)["code"] == "UNSUPPORTED_FORMAT"
 
 
 def test_merges(tmp_path, dart):
