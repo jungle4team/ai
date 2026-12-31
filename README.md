@@ -298,7 +298,42 @@ check_document() {
 
 ### 뉴스
 
-`normalize_news(NewsRequest)`는 뉴스 파서가 연결될 때까지 `TEMPORARY_UNAVAILABLE` 오류를 발생시킨다.
+[normalize_news](app/news/article.py)는 수집기가 저장한 본문에서 문단별 코드 포인트 위치를 먼저 추적한다.
+`content[start:end]`에 인라인 태그와 엔티티가 포함될 수 있다. Java에서는 `offsetByCodePoints`로 변환한다.
+기업명 접미사를 사용하는 규칙은 누락과 오탐이 가능하다. 기업 후보의 종목은 확정하지 않는다.
+
+원문을 미리 치환하지 않고 여는 태그의 이름과 속성 구문, 닫는 꺾쇠를 확인한다.
+`<Head First Java>` 같은 작품명과 `PER<PBR` 같은 비교식은 뒤 문단까지 보존한다.
+`Copyright Act`나 ‘무단 전재 금지 조항’처럼 본문에 쓰인 표현은 저작권 안내로 자르지 않는다.
+본문 중간에 별도 ‘관련기사’ 제목과 날짜가 붙은 링크 목록이 있으면 목록 다음
+문단부터 다시 읽는다.
+
+기자 서명과 저작권 안내를 정리한 뒤 매체명과 문구가 일치하는 말미의 제보·구독·반응 안내를 제외한다.
+스포츠서울 추천 버튼 직전과 연합뉴스TV 사진 설명의 날짜 뒤에 붙은 기자 이메일을 지울 때는
+원문 범위의 끝도 조정한다. 남긴 문단 순서로 기업 후보와 본문 해시를 계산한다.
+수집 시 누락된 문단이나 다른 기사 목록의 혼입은 수집기에서 처리한다.
+
+한글이 없는 본문에서 매체명의 UTF-8 바이트를 잘못 해석한 흔적이 확인되면 `UNSUPPORTED_FORMAT`으로
+반환한다. 수집기에서 인코딩을 확인하고 원문을 복구한 뒤 다시 처리한다.
+
+```bash
+uv run python - <<'PY'
+import json
+from pathlib import Path
+from app.news.article import normalize_news
+from app.news.schemas import NewsRequest
+
+cases = json.loads(Path("docs/document-pipeline-v1/examples.json").read_text(encoding="utf-8"))
+for key in ("news_live", "news_initial"):
+    case = cases[key]
+    result = normalize_news(NewsRequest.model_validate(case["request"]))
+    assert result.model_dump(mode="json") == case["response"], key
+    print(key, "OK")
+PY
+check_document news_live
+check_document news_initial
+uv run pytest -q tests/test_news_normalization.py
+```
 
 ### OpenDART 공시
 
