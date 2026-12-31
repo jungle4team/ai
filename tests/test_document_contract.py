@@ -1,8 +1,10 @@
 import json
+from copy import deepcopy
 from uuid import UUID
 
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 
 from app.main import app
 from app.news import router
@@ -89,6 +91,22 @@ def test_unexpected_parser_error_is_not_invalid_input(monkeypatch):
     monkeypatch.setattr(router, "normalize_news", fail)
     result = TestClient(app, raise_server_exceptions=False).post(URL, json=CASES["news_live"]["request"])
     assert result.status_code == 500
+
+
+@pytest.mark.parametrize("change", [{"is_correction": False}, {"evidence_block": None}])
+def test_disclosure_with_original_requires_correction_evidence(change):
+    response = deepcopy(CASES["dart_correction"]["response"])
+    response["disclosure"].update(change)
+    with pytest.raises(ValidationError):
+        DartResponse.model_validate(response)
+
+
+def test_disclosure_without_original_has_no_new_constraints():
+    response = deepcopy(CASES["dart_correction"]["response"])
+    response["disclosure"].update(original_filing_id=None, is_correction=False, evidence_block=None)
+    assert DartResponse.model_validate(response).disclosure.is_correction is False
+    response["disclosure"].update(is_correction=True, evidence_block=0)
+    assert DartResponse.model_validate(response).disclosure.evidence_block == 0
 
 
 @pytest.mark.parametrize(
