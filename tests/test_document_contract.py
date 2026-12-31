@@ -1,6 +1,8 @@
+import json
 from uuid import UUID
 
 import pytest
+from fastapi.testclient import TestClient
 
 from app.main import app
 from app.news import router
@@ -48,6 +50,45 @@ def test_invalid_json_and_isolation():
     assert UUID(result.json()["request_id"])
     assert "detail" in client.post("/agent/requests", json={}).json()
     assert "422" in app.openapi()["paths"][URL]["post"]["responses"]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        b'{"a":"\xff"}',
+        json.dumps(CASES["news_live"]["request"])
+        .replace('"schema_version": 1', '"schema_version": ' + "1" * 5000)
+        .encode(),
+        ("[" * 100000 + "]" * 100000).encode(),
+    ],
+)
+def test_unparseable_body_is_local_invalid_input(body):
+    result = client.post(URL, content=body, headers={"content-type": "application/json"})
+    assert result.status_code == 422
+    error = result.json()
+    assert set(error) == {"schema_version", "request_id", "code", "message", "retryable"}
+    assert error["schema_version"] == 1
+    assert error["code"] == "INVALID_INPUT"
+    assert error["retryable"] is False
+    assert UUID(error["request_id"]).version == 4
+    assert error["message"] == router.MESSAGES["INVALID_INPUT"]
+
+
+def test_unparseable_body_other_route_unchanged():
+    result = client.post(
+        "/agent/requests", content=b'{"a":"\xff"}', headers={"content-type": "application/json"}
+    )
+    assert result.status_code == 400
+    assert result.json() == {"detail": "There was an error parsing the body"}
+
+
+def test_unexpected_parser_error_is_not_invalid_input(monkeypatch):
+    def fail(document):
+        raise RuntimeError("unexpected parser failure")
+
+    monkeypatch.setattr(router, "normalize_news", fail)
+    result = TestClient(app, raise_server_exceptions=False).post(URL, json=CASES["news_live"]["request"])
+    assert result.status_code == 500
 
 
 @pytest.mark.parametrize(
