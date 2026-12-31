@@ -33,7 +33,10 @@ def read_archive(request: DartRequest) -> bytes:
     # Open each validated component relative to its parent, without following links.
     try:
         with ExitStack() as stack:
-            base = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                base = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+            except OSError as exc:
+                raise NormalizationError("TEMPORARY_UNAVAILABLE") from exc
             stack.callback(os.close, base)
             flags = os.O_RDONLY | os.O_NOFOLLOW
             folder = os.open(day, flags | os.O_DIRECTORY, dir_fd=base)

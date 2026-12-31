@@ -81,6 +81,16 @@ def test_corrupt_lzma(tmp_path, dart):
     assert send(dart, 422)["code"] == "UNSUPPORTED_FORMAT"
 
 
+def test_root_file(tmp_path, dart, monkeypatch):
+    root = tmp_path / "root"
+    root.touch()
+    monkeypatch.setenv("DART_ARCHIVE_ROOT", str(root))
+    assert send(dart, 503)["code"] == "TEMPORARY_UNAVAILABLE"
+    monkeypatch.setenv("DART_ARCHIVE_ROOT", str(tmp_path))
+    (tmp_path / dart["input"]["receipt_date"]).touch()
+    assert send(dart, 422)["code"] == "INVALID_ARCHIVE"
+
+
 def test_merges(tmp_path, dart):
     write_zip(
         tmp_path,
