@@ -256,3 +256,57 @@ AI 저장소의 .env에 OPENAI_API_KEY와 MAX_SESSION_SECONDS(기본 120, 범위
 
 stock_name과 frame이 null이면 기존 값을 유지한다. clear_all을 먼저 적용하고 지표를 켜거나 끈다.
 이동평균 기간은 2~400일, 최대 5개이며 ma_mode로 add, remove, replace를 지원한다.
+
+## 뉴스·OpenDART 공시 정규화
+
+[공통 계약 4절](docs/document-pipeline-v1/README.md)에 따라 문서 한 버전을 정제한다.
+[AI 워커](https://github.com/jungle4team/ai/issues/26)는 정제 함수를 직접 호출하고 Kafka 소비,
+`GET /api/stocks`를 통한 후보 대조, 저장과 재시도를 담당한다. 정제 함수는 외부 모델을 호출하지 않는다.
+
+### 공통 검증
+
+[DTO](app/news/schemas.py)는 원본 `content`의 공백을 보존한다. 정제 후에는 [공통 규칙](app/news/common.py)으로
+문단과 표를 직렬화해 본문 해시를 계산한다. 같은 해시를 가진 문서도 출처와 근거 위치는 개별적으로 관리한다.
+현재 규칙은 `norm-1`이고 응답에는 요청의 `schema_version`, `request_id`, `raw_ref`, `normalizer_version`을 유지한다.
+
+[호환용 라우터](app/news/router.py)는 `POST /internal/v1/documents/normalize`에 요청 JSON 한 건을 받는다.
+잘못된 입력과 영구 오류는 422, 일시 장애는 503이다. 요청 ID가 없거나 UUID 형식이 잘못된 경우에만
+오류용 UUID를 발급한다. 직접 호출 시 입력 검증 오류는 `INVALID_INPUT`으로 분류하고,
+`NormalizationError.code` 중 `TEMPORARY_UNAVAILABLE`만 재시도한다.
+
+저장소 루트에서 다음과 같이 서버를 시작한다. 공시를 처리할 때는 수집기 ZIP 폴더를 읽기 전용으로
+마운트한다. 아래 명령은 합성 샘플을 사용한다. 뉴스만 처리할 때는 `DART_ARCHIVE_ROOT`를 생략할 수 있다.
+
+```bash
+uv sync --locked
+DART_ARCHIVE_ROOT="$PWD/docs/document-pipeline-v1/dart" \
+  uv run uvicorn app.main:app --host 127.0.0.1 --port 18080
+```
+
+다른 터미널에서 다음 함수를 정의한다. 각 문서 유형의 예시 키를 넘기면 HTTP 전체 응답을
+[예시의 기대값](docs/document-pipeline-v1/examples.json)과 비교한다.
+
+```bash
+check_document() {
+  local samples=docs/document-pipeline-v1/examples.json
+  jq -c --arg k "$1" '.[$k].request' "$samples" |
+    curl -fsS -H 'Content-Type: application/json' --data-binary @- \
+      http://127.0.0.1:18080/internal/v1/documents/normalize |
+    jq -e --arg k "$1" --slurpfile cases "$samples" '. == $cases[0][$k].response'
+}
+```
+
+### 뉴스
+
+`normalize_news(NewsRequest)`는 뉴스 파서가 연결될 때까지 `TEMPORARY_UNAVAILABLE` 오류를 발생시킨다.
+
+### OpenDART 공시
+
+`normalize_dart(DartRequest)`는 공시 파서가 연결될 때까지 `TEMPORARY_UNAVAILABLE` 오류를 발생시킨다.
+
+### 자동 테스트
+
+```bash
+uv run pytest -q tests/test_document_contract.py
+uv run ruff check . && uv run ruff format --check . && uv run pytest -q
+```
