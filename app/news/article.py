@@ -8,6 +8,13 @@ from .schemas import Candidate, NewsParagraph, NewsRequest, NewsResponse, Offset
 BOUNDARY = {"p", "div", "br", "article", "section", "li", "h1", "h2", "h3", "blockquote"}
 VOID = set("area base br col embed hr img input link meta param source track wbr".split())
 IGNORE = {"script", "style", "aside", "iframe", "noscript", "template", "head"}
+MARKUP = BOUNDARY | set(
+    "html body thead tbody tfoot tr th td colgroup dt dd rt rp option optgroup "
+    "span strong em b i u small sup sub h4 h5 h6".split()
+)
+CLOSING_TAG = re.compile(r"</\s*([A-Za-z][\w:.-]*)\s*>")
+# HTMLParser accepts ratios and title words as attributes of <p> or <a>.
+ANGLE_TEXT = re.compile(r"<[A-Z]+(?:/[A-Z]+| [A-Z][a-z][^<>]*)>")
 NOISE = re.compile(
     r"(?:^|[\s_-])(ad|ads|advert|advertisement|banner|byline|copyright|reporter)(?:$|[\s_-])", re.I
 )
@@ -26,8 +33,42 @@ TIP_LINE = re.compile(
     r"|\[카카오톡\] .{1,30} 검색해 채널 추가|\[전화\] [\d -]+"
     rf"|\[메일\] {EMAIL}|\(끝\)"
 )
+REACTION = r"- (?:좋아요|응원해요|후속 원해요) [\d,]+"
+KBS_CONTROLS = (
+    r"▷\s*카카오톡\s*[:：]\s*['‘]?KBS제보['’]?\s*검색,?\s*채널 추가"
+    rf"|▷\s*전화\s*[:：]\s*[\d, -]+|▷\s*이메일\s*[:：]\s*{EMAIL}"
+    r"|▷\s*유튜브, 네이버, 다음에서도 KBS뉴스를 구독해주세요!"
+    rf"|이 기사가 좋으셨다면|{REACTION}"
+)
+TF_CONTROLS = (
+    r"카카오톡: ['‘]?더팩트제보['’]? 검색"
+    rf"|이메일: {EMAIL}|뉴스 홈페이지: https?://\S+"
+    r"|네이버 메인 더팩트 구독하고 \[특종보자→\]|그곳이 알고싶냐\? \[영상보기→\]"
+)
+# One line per normalized paragraph. Require the publisher's whole trailing panel.
+PUBLISHER_FOOTERS = {
+    "KBS": rf"■ 제보하기(?:\n(?:{KBS_CONTROLS}))+",
+    "뉴스웨이": r"(?:관련 ?기사\n)?저작권자\n댓글",
+    "노컷뉴스": r"영문기사 보기 \(View English Article\)",
+    "조선비즈": r"※ This article has been translated by AI\. Share your feedback here\.",
+    "스포츠서울": r"기사추천\n[\d,]+",
+    "디지털타임스": rf"[가-힣]{{2,10}} ?= ?[가-힣]{{2,5}} ?기자 ?\({EMAIL}\)",
+    "더팩트": (
+        rf"(?:\[[가-힣]+부 \| {EMAIL}\]\n)?"
+        r"- 발로 뛰는 <더팩트>는 24시간 여러분의 제보를 기다립니다\."
+        rf"(?:\n· (?:{TF_CONTROLS}))+"
+    ),
+    "연합뉴스TV": (
+        r"연합뉴스TV 기사문의 및 제보 ?[:：] ?카톡/라인 [\w-]+"
+        rf"(?:\n(?:당신이 담은 순간이 뉴스입니다!|{REACTION}|ADVERTISEMENT))*"
+    ),
+}
+SPORTS_CONTACT = re.compile(r"[.!?…] (?P<email>[\w.+-]+@sportsseoul\.com)$", re.I)
+PHOTO_CONTACT = re.compile(
+    r"\d{4}\.\d{1,2}\.\d{1,2}(?: \[[^\]]{1,30}기자단\])? (?P<email>[\w.+-]+@yna\.co\.kr)$", re.I
+)
 COPYRIGHT = (
-    r"(?:[ⓒ©]|copyright\b|[<\[]?저작권자\s*(?:\(c\)|[ⓒ©:：])"
+    r"(?:[ⓒ©]|copyright\b|[<\[]?(?:저작권자|copyright)\s*(?:\(c\)|[ⓒ©:：])"
     r"|무단\s*전재\b.{0,40}금지(?:합니다)?\b)"
 )
 TRAILER = re.compile(rf"(?<!\s)\s+{COPYRIGHT}", re.I)
@@ -50,6 +91,7 @@ class ArticleParser(HTMLParser):
         super().__init__(convert_charrefs=False)
         self.content = content
         self.lines = [0, *(m.end() for m in re.finditer("\n", content))]
+        self.paired_tags = {name.lower() for name in CLOSING_TAG.findall(content)}
         self.hidden: list[str] = []
         self.in_paragraph = False
         self.parts: list[tuple[int, str]] = []
@@ -90,6 +132,19 @@ class ArticleParser(HTMLParser):
         return self.lines[line - 1] + col
 
     def handle_starttag(self, tag, attrs):
+        # HTMLParser also reports literal titles such as <ABC, 기업의 미래> as start tags.
+        raw = self.get_starttag_text()
+        if (
+            not self.hidden
+            and tag not in IGNORE
+            and tag not in VOID
+            and not raw.endswith("/>")
+            and not FOOTER.match(raw)
+            and not any(value is not None for _, value in attrs)
+            and ((tag not in MARKUP and tag not in self.paired_tags) or ANGLE_TEXT.fullmatch(raw))
+        ):
+            self.handle_data(raw)
+            return
         if not self.hidden and tag in BOUNDARY:
             self.flush()
         if not self.hidden and tag == "p":
@@ -163,6 +218,34 @@ class ArticleParser(HTMLParser):
         )
 
 
+def trim_contact(block: NewsParagraph, content: str, pattern: re.Pattern[str]) -> None:
+    """Shorten the source range using the original spacing, before normalization."""
+    if match := pattern.search(block.text):
+        email = match["email"]
+        loc = block.locator
+        raw = content[loc.start : loc.end]
+        if raw.endswith(email):
+            loc.end = loc.start + len(raw.removesuffix(email).rstrip())
+            block.text = block.text.removesuffix(email).rstrip()
+
+
+def trim_controls(blocks: list[NewsParagraph], publisher: str, content: str) -> None:
+    if publisher == "KBS" and blocks and blocks[0].text == "기사 본문 영역":
+        blocks.pop(0)
+    pattern = PUBLISHER_FOOTERS.get(publisher)
+    if not pattern:
+        return
+    lines = "\n".join(b.text for b in blocks)
+    if footer := re.search(rf"^(?:{pattern})\Z", lines, re.MULTILINE):
+        count = footer[0].count("\n") + 1
+        del blocks[-count:]
+        if publisher == "스포츠서울" and blocks:
+            trim_contact(blocks[-1], content, SPORTS_CONTACT)
+    if publisher == "연합뉴스TV":
+        for block in blocks:
+            trim_contact(block, content, PHOTO_CONTACT)
+
+
 def has_garbled_publisher(content: str, publisher: str) -> bool:
     """Detect known misdecodings without rewriting the source used for offsets."""
     if re.search("[가-힣]", content) or not re.search("[가-힣]{2,}", publisher):
@@ -180,6 +263,7 @@ def normalize_news(request: NewsRequest) -> NewsResponse:
     if has_garbled_publisher(content, request.input.publisher):
         raise NormalizationError("UNSUPPORTED_FORMAT")
     blocks = ArticleParser(content).parse()
+    trim_controls(blocks, request.input.publisher, content)
     candidates = {}
     for index, block in enumerate(blocks):
         for name in COMPANY.findall(block.text):

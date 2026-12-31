@@ -15,10 +15,55 @@ def test_news_contract(key):
     assert send(case["request"]) == case["response"]
 
 
-def news(content):
+def news(content, *, publisher=None):
     payload = deepcopy(CASES["news_live"]["request"])
     payload["input"]["content"] = content
+    if publisher is not None:
+        payload["input"]["publisher"] = publisher
     return payload
+
+
+def check_response(payload):
+    result = normalize_news(NewsRequest.model_validate(payload)).model_dump(mode="json")
+    assert send(payload) == result
+    return result
+
+
+def test_literal_titles_and_html_in_the_same_article():
+    title = "신간 <ABC, 기업의 미래>는 다음 주에 나온다."
+    raw = "😀 <BTS> &amp; <b>가상전자</b> 영업이익 < 100억원, 매출 > 1조원"
+    content = f"{title}\r\n<p>{raw}</p><div class='ad'><ABC> 다른은행</div>"
+    result = check_response(news(content))
+    first, second = result["blocks"]
+    assert first["text"] == title
+    assert second["text"] == "😀 <BTS> & 가상전자 영업이익 < 100억원, 매출 > 1조원"
+    for block, original in [(first, title), (second, raw)]:
+        loc = block["locator"]
+        assert content[loc["start"] : loc["end"]] == original
+    assert [(c["name"], c["block_index"]) for c in result["company_candidates"]] == [("가상전자", 1)]
+    escaped = content.replace("<ABC, 기업의 미래>", "&lt;ABC, 기업의 미래&gt;")
+    assert result["body_hash"] == send(news(escaped))["body_hash"]
+    assert result["body_hash"] != send(news(content.replace("ABC", "XYZ")))["body_hash"]
+
+
+def test_title_or_ratio_sharing_an_html_tag_name():
+    raw = '신간 <A New Hope>와 <a href="/news">지표</a> <P/E>, <P/B>를 소개한다.'
+    content = f"<p>{raw}</p><p>둘째 문단<br/>마지막 문장</p>"
+    result = check_response(news(content))
+    first, second, third = result["blocks"]
+    assert first["text"] == "신간 <A New Hope>와 지표 <P/E>, <P/B>를 소개한다."
+    assert first["locator"] == {"start": 3, "end": 3 + len(raw)}
+    assert [second["text"], third["text"]] == ["둘째 문단", "마지막 문장"]
+
+
+@pytest.mark.parametrize("separator", ["\n", " "], ids=["standalone", "inline"])
+def test_angle_bracket_copyright_is_not_a_title(separator):
+    body = "신간 <Copyright Wars>가 출간됐다."
+    footer = "<Copyright ⓒ 예시일보. All rights reserved. 무단 전재 및 재배포 금지>"
+    result = check_response(news(body + separator + footer))
+    (block,) = result["blocks"]
+    assert block["text"] == body
+    assert block["locator"] == {"start": 0, "end": len(body)}
 
 
 def test_offsets_and_republication():
@@ -94,6 +139,128 @@ def test_plain_article_without_companies():
 def test_footer_does_not_change_article_or_add_candidates(footer):
     body = "가상전자 광고비는 −3.2% 줄었다.\n계약을 체결하지 않았다."
     assert send(news(body + "\n" + footer)) == send(news(body))
+
+
+KBS_TIP = (
+    "■ 제보하기\n▷ 카카오톡 : 'KBS제보' 검색, 채널 추가\n"
+    "▷ 전화 : 02-000-0000, 1111\n▷ 이메일 : news@example.org"
+)
+TF_TIP = (
+    "- 발로 뛰는 <더팩트>는 24시간 여러분의 제보를 기다립니다.\n"
+    "· 카카오톡: '더팩트제보' 검색\n· 이메일: news@example.org\n"
+    "· 뉴스 홈페이지: https://example.org/news\n"
+    "· 네이버 메인 더팩트 구독하고 [특종보자→]\n· 그곳이 알고싶냐? [영상보기→]"
+)
+YONHAP_TIP = (
+    "연합뉴스TV 기사문의 및 제보 : 카톡/라인 jebo23\n당신이 담은 순간이 뉴스입니다!\n"
+    "- 좋아요 0\n- 응원해요 7\n- 후속 원해요 2,000\nADVERTISEMENT"
+)
+ENGLISH_LINK = "영문기사 보기 (View English Article)"
+TRANSLATION = "※ This article has been translated by AI. Share your feedback here."
+
+
+@pytest.mark.parametrize(
+    ("publisher", "footer"),
+    [
+        ("뉴스웨이", "저작권자\n댓글"),
+        ("뉴스웨이", "관련기사\n저작권자\n댓글"),
+        ("노컷뉴스", ENGLISH_LINK),
+        ("조선비즈", TRANSLATION),
+        ("스포츠서울", "기사추천\n0"),
+        ("디지털타임스", "세종=홍길동 기자(news@example.org)"),
+        ("더팩트", TF_TIP),
+        ("더팩트", "[연예부 | news@example.org]\n" + TF_TIP),
+        ("연합뉴스TV", YONHAP_TIP),
+    ],
+    ids=["copyright", "related", "english", "translation", "votes", "city", "tips", "desk", "tv"],
+)
+def test_publisher_footer_only_at_article_end(publisher, footer):
+    body = "광고 매출은 −3.2% 줄었다.\n가상전자는 1,250억 원 계약을 체결하지 않았다."
+    result = check_response(news(f"{body}\n{footer}", publisher=publisher))
+    assert result == send(news(body, publisher=publisher))
+    quoted = f"{body}\n{footer}\n기자는 이 안내의 변경을 보도했다."
+    assert [b["text"] for b in send(news(quoted, publisher=publisher))["blocks"]] == quoted.splitlines()
+    other = send(news(f"{body}\n{footer}", publisher="다른신문"))
+    assert other["blocks"][-1]["text"] == footer.splitlines()[-1]
+
+
+def test_sports_contact_before_votes_keeps_source_range():
+    body = "😀 가상증권이 실적을 발표했다."
+    content = f"{body}   writer@sportsseoul.com\n기사추천\n1,234"
+    result = check_response(news(content, publisher="스포츠서울"))
+    assert result == send(news(body, publisher="스포츠서울"))
+    assert result["blocks"][0]["locator"] == {"start": 0, "end": len(body)}
+
+
+def test_photo_contact_between_paragraphs_keeps_date_and_following_evidence():
+    caption = "회의장에서 발언하고 있다. 2026.12.29 [사진기자단]"
+    last = "가상은행은 제보를 받고도 금리를 올리지 않았다."
+    content = f"{caption} news@yna.co.kr\n{last}\n{YONHAP_TIP}"
+    result = check_response(news(content, publisher="연합뉴스TV"))
+    first, second = result["blocks"]
+    assert first["text"] == caption
+    assert first["locator"] == {"start": 0, "end": len(caption)}
+    assert second["text"] == last
+    assert second["locator"] == {"start": content.index(last), "end": content.index(last) + len(last)}
+    assert result["company_candidates"][0]["block_index"] == 1
+    assert result["body_hash"] == send(news(f"{caption}\n{last}"))["body_hash"]
+
+
+def test_unrelated_contacts_and_partial_controls_are_not_footers():
+    cases = {
+        "뉴스웨이": "저작권자와 협의를 마쳤다.\n댓글",
+        "연합뉴스TV": "문의처는 news@yna.co.kr\n- 좋아요 0\nADVERTISEMENT",
+        "더팩트": "제보는 받지 않는다.\n· 이메일: press@example.org",
+        "스포츠서울": "문의할 곳은 여기다. help@sportsseoul.com\n접수를 시작했다.\n기사추천\n매출 10% 증가",
+    }
+    for publisher, content in cases.items():
+        result = send(news(content, publisher=publisher))
+        assert [b["text"] for b in result["blocks"]] == content.splitlines()
+
+
+def test_only_publisher_controls_do_not_make_an_article():
+    assert send(news(TF_TIP, publisher="더팩트"), 422)["code"] == "EMPTY_BODY"
+
+
+def test_newsway_copyright_with_symbol_and_comments():
+    body = "저작권자는 댓글에 대한 입장을 밝혔다."
+    content = f"{body}\n관련기사\n저작권자 ⓒ 예시신문. 무단 전재 금지\n댓글"
+    assert check_response(news(content, publisher="뉴스웨이")) == send(news(body, publisher="뉴스웨이"))
+
+
+@pytest.mark.parametrize(
+    "reactions",
+    [
+        "",
+        "\n▷ 유튜브, 네이버, 다음에서도 KBS뉴스를 구독해주세요!\n"
+        "이 기사가 좋으셨다면\n- 좋아요 7\n- 응원해요 0\n- 후속 원해요 1,234",
+    ],
+    ids=["contacts", "contacts-and-reactions"],
+)
+def test_kbs_tip_and_reactions_only_at_end(reactions):
+    body = "가상전자는 제보를 받고도 계약을 체결하지 않았다.\n매출은 −3.2% 줄었다."
+    content = f"기사 본문 영역\n{body}\n{KBS_TIP}{reactions}"
+    result = check_response(news(content, publisher="KBS"))
+    expected = send(news(body))
+    assert result["body_hash"] == expected["body_hash"]
+    assert result["company_candidates"] == expected["company_candidates"]
+    assert [block["text"] for block in result["blocks"]] == body.splitlines()
+    for block in result["blocks"]:
+        loc = block["locator"]
+        assert content[loc["start"] : loc["end"]] == block["text"]
+
+
+def test_kbs_tip_mention_is_not_a_cutoff():
+    content = f"제보 방법을 보도했다.\n{KBS_TIP}\n피해액은 1,250억 원이다."
+    payload = news(content, publisher="KBS")
+    assert [block["text"] for block in send(payload)["blocks"]] == content.splitlines()
+
+
+def test_kbs_tip_requires_publisher_and_heading():
+    content = f"제보 절차를 설명했다.\n{KBS_TIP}"
+    assert [block["text"] for block in send(news(content))["blocks"]] == content.splitlines()
+    payload = news(content.replace("■ 제보하기\n", ""), publisher="KBS")
+    assert [block["text"] for block in send(payload)["blocks"]] == payload["input"]["content"].splitlines()
 
 
 def test_preserve_body_around_footer_words():
