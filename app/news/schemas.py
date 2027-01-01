@@ -1,7 +1,15 @@
 from datetime import date, datetime
 from typing import Annotated, Literal
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, NonNegativeInt, PositiveInt
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    NonNegativeInt,
+    PositiveInt,
+    model_validator,
+)
 
 Text = Annotated[str, Field(min_length=1)]
 RequestId = Annotated[str, Field(pattern=r"^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$")]
@@ -133,6 +141,12 @@ class Disclosure(DTO):
     is_correction: bool
     original_filing_id: FilingId | None
     evidence_block: NonNegativeInt | None
+
+    @model_validator(mode="after")
+    def validate_original_evidence(self):
+        if self.original_filing_id is not None and (not self.is_correction or self.evidence_block is None):
+            raise ValueError("original filing requires correction evidence")
+        return self
 
 
 class Result(Envelope):

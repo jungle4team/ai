@@ -20,6 +20,8 @@ def kafka_sender(servers: str) -> Send:
             "acks": "all",
             "enable.idempotence": True,
             "message.timeout.ms": 15000,
+            # 없는 토픽을 시간 초과보다 먼저 판정해야 로그에 원인이 남는다.
+            "topic.metadata.propagation.max.ms": 5000,
             "allow.auto.create.topics": False,
         }
     )
@@ -85,7 +87,7 @@ def relay(dsn: str, mode: str, send: Send):
                 if not publish_next(conn, mode, send):
                     time.sleep(0.5)
                 delay = 1
-            except (KafkaException, BufferError):
-                log.warning("mode=%s publish_failed=1 retry_in=%d", mode, delay)
+            except (KafkaException, BufferError) as exc:
+                log.warning("mode=%s publish_failed=1 retry_in=%d error=%s", mode, delay, exc)
                 time.sleep(delay)
                 delay = min(delay * 2, 30)

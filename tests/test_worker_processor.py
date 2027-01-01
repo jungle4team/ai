@@ -1,11 +1,11 @@
 import json
 from concurrent.futures import ThreadPoolExecutor
+from datetime import date
 from pathlib import Path
 from threading import Event
 from unittest.mock import Mock
 from uuid import uuid4
 
-import httpx
 import psycopg
 import pytest
 from confluent_kafka import KafkaException
@@ -15,13 +15,19 @@ from app.document_worker.events import Collected, ProcessingError
 from app.document_worker.processor import Processor
 from app.document_worker.stocks import StockLookup
 from app.document_worker.store import Store
+from app.stock_dictionary import DictionaryStore
+from app.stock_dictionary.build import Policy, build
+from app.stock_dictionary.source import Listing
 
 DOCS = Path("docs/document-pipeline-v1")
 CASES = json.loads((DOCS / "examples.json").read_text())
 FAILURE = CASES["failure"]["dlt"]
 INITIAL = CASES["news_initial"]
 LIVE = CASES["news_live"]
-STOCK = json.loads((DOCS / "stock-lookup.examples.json").read_text())["code_exact"]["body"]
+LOOKUPS = json.loads((DOCS / "stock-lookup.examples.json").read_text())
+LISTING = LOOKUPS["code_exact"]["listings"][0]
+# 사전이 이 종목을 처음 확인한 날. 이보다 앞서 발행한 문서는 확정하지 않는다.
+FIRST_SEEN = date(2026, 12, 30)
 
 
 def record(case=INITIAL, *, replay=None):
@@ -43,39 +49,74 @@ def inputs(monkeypatch):
     return raw
 
 
-def test_stock_outage_to_dlt_and_replay(inputs, monkeypatch):
+@pytest.fixture
+def dictionary(tmp_path):
+    return DictionaryStore(tmp_path / "dictionary")
+
+
+def publish(dictionary):
+    content, report = build(
+        [Listing(**LISTING)],
+        [],
+        observed_on=FIRST_SEEN,
+        baseline=None,
+        baseline_checked_on=None,
+        policy=Policy(min_per_market=0),
+    )
+    with dictionary.writer_lock():
+        dictionary.publish(content, observed_at=f"{FIRST_SEEN}T00:00:00Z", report=report)
+
+
+@pytest.mark.parametrize("corrupted", [False, True], ids=["not_ready", "corrupted"])
+def test_dictionary_outage_to_dlt_and_replay(inputs, dictionary, monkeypatch, corrupted):
+    if corrupted:
+        publish(dictionary)
+        for path in (dictionary.root / "versions").glob("*.json"):
+            path.write_text("{")
     waits = []
     store = Mock()
     store.completed.return_value = False
     store.save.return_value = True
     send = Mock()
-    response = Mock(return_value=httpx.Response(503))
     monkeypatch.setattr(processor, "timestamp", lambda: FAILURE["failed_at"])
-    with httpx.Client(base_url="http://test", transport=httpx.MockTransport(response)) as client:
-        job = Processor("", store, StockLookup(client, 1), send, waits.append)
-        job.handle(record())
-        assert response.call_count == 4 and waits == [1, 2, 4]
-        store.save.assert_not_called()
-        dlt = send.call_args.args[-1]
-        send.assert_called_once_with("dlt.normalize.backfill", INITIAL["key"], dlt)
-        expected_error = FAILURE["error"] | {"message": "종목 검색 일시 장애 (HTTP 503)"}
-        assert dlt == FAILURE | {"error": expected_error}
-        with pytest.raises(ProcessingError):
-            job.handle(record(replay=dlt), replay=True)
-        assert send.call_count == 1
-        response.return_value = httpx.Response(200, json=STOCK)
+    job = Processor("", store, StockLookup(dictionary), send, waits.append)
+    job.handle(record())
+    assert waits == [1, 2, 4]
+    store.save.assert_not_called()
+    dlt = send.call_args.args[-1]
+    send.assert_called_once_with("dlt.normalize.backfill", INITIAL["key"], dlt)
+    expected_error = FAILURE["error"] | {"message": "종목 사전을 열 수 없습니다."}
+    assert dlt == FAILURE | {"error": expected_error}
+    with pytest.raises(ProcessingError):
         job.handle(record(replay=dlt), replay=True)
-        saved, result, matches = store.save.call_args.args
-        assert saved.model_dump() == INITIAL["collected"]
-        assert result.model_dump() == INITIAL["response"]
-        assert matches[0].status == "AMBIGUOUS"
+    assert send.call_count == 1
+    publish(dictionary)
+    job.handle(record(replay=dlt), replay=True)
+    saved, result, matches = store.save.call_args.args
+    assert saved.model_dump() == INITIAL["collected"]
+    assert result.model_dump() == INITIAL["response"]
+    assert matches[0].status == "AMBIGUOUS"
 
 
-def test_retry_after_and_temporary_file_error(inputs, monkeypatch):
+@pytest.mark.parametrize(
+    ("published_at", "receipt_date", "day"),
+    [
+        ("2026-12-29T14:59:59Z", None, date(2026, 12, 29)),
+        ("2026-12-29T15:00:00Z", None, date(2026, 12, 30)),
+        (None, "2026-12-28", date(2026, 12, 28)),
+    ],
+)
+def test_published_on_is_the_korean_date(published_at, receipt_date, day):
+    assert processor.published_on({"published_at": published_at, "receipt_date": receipt_date}) == day
+
+
+def test_retry_after_and_temporary_file_error(inputs, dictionary, monkeypatch):
+    publish(dictionary)
     waits = []
     normalize = Mock(
         side_effect=[
             OSError(),
+            ProcessingError("TEMPORARY_UNAVAILABLE", "지연", retryable=True, retry_after=8),
             processor.normalize(Collected.model_validate(LIVE["collected"]), inputs[LIVE["key"]]),
         ]
     )
@@ -83,17 +124,18 @@ def test_retry_after_and_temporary_file_error(inputs, monkeypatch):
     store = Mock()
     store.completed.return_value = False
     store.save.return_value = True
-    responses = iter([httpx.Response(429, headers={"Retry-After": "8"}), httpx.Response(200, json=STOCK)])
-    with httpx.Client(
-        base_url="http://test", transport=httpx.MockTransport(lambda _: next(responses))
-    ) as api:
-        Processor("", store, StockLookup(api, 1), Mock(), waits.append).handle(record(LIVE))
-    assert normalize.call_count == 2 and waits == [1, 8]
+    Processor("", store, StockLookup(dictionary), Mock(), waits.append).handle(record(LIVE))
+    assert normalize.call_count == 3 and waits == [1, 8]
     assert store.save.call_args.args[-1][0].symbol == "000001"
 
 
-def test_propagate_dlt_failure_without_retrying_invalid_input(inputs):
-    inputs[INITIAL["key"]] = inputs[INITIAL["key"]] | {"content": "<p>&#" + "1" * 5000 + ";다.</p>"}
+@pytest.mark.parametrize(
+    "broken",
+    [{"content": "<p>&#" + "1" * 5000 + ";다.</p>"}, {"published_at": "9999-12-31T23:00:00Z"}],
+    ids=["content", "published_at"],
+)
+def test_propagate_dlt_failure_without_retrying_invalid_input(inputs, broken):
+    inputs[INITIAL["key"]] = inputs[INITIAL["key"]] | broken
     store = Mock()
     store.completed.return_value = False
     send = Mock(side_effect=KafkaException())
@@ -113,27 +155,21 @@ def test_bad_envelope_stays_uncommitted_and_private(caplog):
     assert "do-not-log" not in caplog.text and "partition=1 offset=42" in caplog.text
 
 
-def test_backlog_cannot_take_realtime_capacity(inputs):
+def test_backlog_cannot_take_realtime_capacity(inputs, dictionary):
+    publish(dictionary)
     slow, release = Event(), Event()
 
-    def blocked(request):
+    def blocked(candidates, *, on):
         slow.set()
         assert release.wait(timeout=5)
-        return httpx.Response(200, json=STOCK)
+        return []
 
-    with (
-        httpx.Client(base_url="http://test", transport=httpx.MockTransport(blocked)) as backfill,
-        httpx.Client(
-            base_url="http://test", transport=httpx.MockTransport(lambda _: httpx.Response(200, json=STOCK))
-        ) as live,
-        ThreadPoolExecutor(1) as history,
-        ThreadPoolExecutor(1) as realtime,
-    ):
+    with ThreadPoolExecutor(1) as history, ThreadPoolExecutor(1) as realtime:
         store = Mock()
         store.completed.return_value = False
         store.save.return_value = True
-        old = Processor("", store, StockLookup(backfill, 1), Mock())
-        new = Processor("", store, StockLookup(live, 1), Mock())
+        old = Processor("", store, Mock(match=blocked), Mock())
+        new = Processor("", store, StockLookup(dictionary), Mock())
         waiting = [history.submit(old.handle, record()) for _ in range(4)]
         try:
             assert slow.wait(timeout=3)
@@ -145,25 +181,26 @@ def test_backlog_cannot_take_realtime_capacity(inputs):
             f.result()
 
 
-def test_synthetic_corpus_and_correction(worker_dsn, inputs, monkeypatch):
+def test_synthetic_corpus_and_correction(worker_dsn, inputs, dictionary, monkeypatch):
+    publish(dictionary)
     evidence = Mock(wraps=processor.block_text)
     monkeypatch.setattr(processor, "block_text", evidence)
-    api = Mock(return_value=httpx.Response(200, json=STOCK))
-    with httpx.Client(base_url="http://test", transport=httpx.MockTransport(api)) as client:
-        job = Processor("", Store(worker_dsn), StockLookup(client, 2), pytest.fail)
-        for i in range(100):
-            event = Collected.model_validate(LIVE["collected"])
-            event.event_id = str(uuid4())
-            event.raw_ref.document_id = str(1000 + i)
-            event.raw_ref.source = "PUBLISHER" if i % 2 == 0 else "NAVER"
-            raw = LIVE["request"]["input"]
-            inputs[event.key] = raw | {"content": " " * i + raw["content"], "publisher": f"매체{i}"}
-            assert job.process(event)
-        assert evidence.call_count == 1
-        for name in ("dart_original", "dart_correction"):
-            for _ in range(10):
-                job.handle(record(CASES[name]))
-        assert api.call_count == 102
+    opened = Mock(wraps=dictionary.open)
+    monkeypatch.setattr(dictionary, "open", opened)
+    job = Processor("", Store(worker_dsn), StockLookup(dictionary), pytest.fail)
+    for i in range(100):
+        event = Collected.model_validate(LIVE["collected"])
+        event.event_id = str(uuid4())
+        event.raw_ref.document_id = str(1000 + i)
+        event.raw_ref.source = "PUBLISHER" if i % 2 == 0 else "NAVER"
+        raw = LIVE["request"]["input"]
+        inputs[event.key] = raw | {"content": " " * i + raw["content"], "publisher": f"매체{i}"}
+        assert job.process(event)
+    assert evidence.call_count == 1
+    for name in ("dart_original", "dart_correction"):
+        for _ in range(10):
+            job.handle(record(CASES[name]))
+    assert opened.call_count == 102  # 같은 문서를 다시 받으면 대조하지 않는다.
     with psycopg.connect(worker_dsn) as db:
         rows = db.execute("SELECT source, document_id, result FROM normalized_documents").fetchall()
         assert len(rows) == 102
@@ -176,7 +213,9 @@ def test_synthetic_corpus_and_correction(worker_dsn, inputs, monkeypatch):
                     assert block["text"] == expected["text"]
                     start, end = block["locator"]["start"], block["locator"]["end"]
                     assert inputs[f"{src}:{doc_id}"]["content"][start:end] == block["text"]
-        assert db.execute("SELECT count(*) FROM document_company_matches").fetchone() == (102,)
+        # 12/30에 발행한 뉴스는 확정하고, 사전이 확인하기 전인 12/28·29 공시는 보류한다.
+        statuses = db.execute("SELECT status, count(*) FROM document_company_matches GROUP BY status")
+        assert sorted(statuses.fetchall()) == [("AMBIGUOUS", 2), ("MATCHED", 100)]
         assert db.execute("SELECT count(*) FROM document_outbox").fetchone() == (102,)
 
 
@@ -195,9 +234,9 @@ def test_invalid_replay_never_starts_work(change):
 def test_contract_failure_replay_is_scoped_to_normalize(inputs):
     store = Mock()
     store.completed.return_value = True
-    api, send = Mock(), Mock()
-    Processor("", store, api, send).handle(record(replay=FAILURE), replay=True)
+    stocks, send = Mock(), Mock()
+    Processor("", store, stocks, send).handle(record(replay=FAILURE), replay=True)
     store.completed.assert_called_once_with(Collected.model_validate(INITIAL["collected"]))
-    api.match.assert_not_called()
+    stocks.match.assert_not_called()
     store.save.assert_not_called()
     send.assert_not_called()

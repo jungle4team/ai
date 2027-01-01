@@ -261,13 +261,23 @@ stock_name과 frame이 null이면 기존 값을 유지한다. clear_all을 먼�
 
 ## 뉴스·OpenDART 공시 정규화
 
-백엔드는 `POST /internal/v1/documents/normalize`에 [v1 계약 4절](docs/document-pipeline-v1/README.md)의
-`request` 한 건을 전송한다. 응답의 `schema_version`, `request_id`, `raw_ref`, `normalizer_version`을
-요청과 대조한다. 현재 정제 규칙은 `norm-1`이며 요청한 버전 문자열은 그대로 반환한다.
-Kafka 소비, 저장과 재시도는 백엔드에서 맡는다. 이 API는 외부 모델을 호출하지 않는다.
+[공통 계약 4절](docs/document-pipeline-v1/README.md)에 따라 문서 한 버전을 정제한다.
+[AI 워커](https://github.com/jungle4team/ai/issues/26)는 정제 함수를 직접 호출하고 Kafka 소비,
+`GET /api/stocks`를 통한 후보 대조, 저장과 재시도를 담당한다. 정제 함수는 외부 모델을 호출하지 않는다.
 
-저장소 루트에서 합성 ZIP으로 실행한다. 실제 연동 시 `DART_ARCHIVE_ROOT`에 수집기 아카이브를
-읽기 전용으로 마운트한다. 뉴스만 처리하면 이 환경변수가 필요 없다.
+### 공통 검증
+
+[DTO](app/news/schemas.py)는 원본 `content`의 공백을 보존한다. 정제 후에는 [공통 규칙](app/news/common.py)으로
+문단과 표를 직렬화해 본문 해시를 계산한다. 같은 해시를 가진 문서도 출처와 근거 위치는 개별적으로 관리한다.
+현재 규칙은 `norm-1`이고 응답에는 요청의 `schema_version`, `request_id`, `raw_ref`, `normalizer_version`을 유지한다.
+
+[호환용 라우터](app/news/router.py)는 `POST /internal/v1/documents/normalize`에 요청 JSON 한 건을 받는다.
+잘못된 입력과 영구 오류는 422, 일시 장애는 503이다. 요청 ID가 없거나 UUID 형식이 잘못된 경우에만
+오류용 UUID를 발급한다. 직접 호출 시 입력 검증 오류는 `INVALID_INPUT`으로 분류하고,
+`NormalizationError.code` 중 `TEMPORARY_UNAVAILABLE`만 재시도한다.
+
+저장소 루트에서 다음과 같이 서버를 시작한다. 공시를 처리할 때는 수집기 ZIP 폴더를 읽기 전용으로
+마운트한다. 아래 명령은 합성 샘플을 사용한다. 뉴스만 처리할 때는 `DART_ARCHIVE_ROOT`를 생략할 수 있다.
 
 ```bash
 uv sync --locked
@@ -275,36 +285,89 @@ DART_ARCHIVE_ROOT="$PWD/docs/document-pipeline-v1/dart" \
   uv run uvicorn app.main:app --host 127.0.0.1 --port 18080
 ```
 
-다른 터미널에서 뉴스와 공시를 한 건씩 전송한다. 아래 명령은 네 건 모두
-[예시](docs/document-pipeline-v1/examples.json)의 전체 응답과 일치하면 각각 true를 출력한다.
+다른 터미널에서 다음 함수를 정의한다. 각 문서 유형의 예시 키를 넘기면 HTTP 전체 응답을
+[예시의 기대값](docs/document-pipeline-v1/examples.json)과 비교한다.
 
 ```bash
-set -o pipefail
-samples=docs/document-pipeline-v1/examples.json
-for key in news_live news_initial dart_original dart_correction; do
-  jq -c --arg k "$key" '.[$k].request' "$samples" |
+check_document() {
+  local samples=docs/document-pipeline-v1/examples.json
+  jq -c --arg k "$1" '.[$k].request' "$samples" |
     curl -fsS -H 'Content-Type: application/json' --data-binary @- \
       http://127.0.0.1:18080/internal/v1/documents/normalize |
-    jq -e --arg k "$key" --slurpfile cases "$samples" '. == $cases[0][$k].response' || break
-done
+    jq -e --arg k "$1" --slurpfile cases "$samples" '. == $cases[0][$k].response'
+}
 ```
 
-- [라우터](app/news/router.py)가 [DTO](app/news/schemas.py)로 문서 종류와 입력을 검증한다.
-  잘못된 입력은 422다. 요청 ID가 없거나 UUID 형식이 잘못된 경우에만 오류용 UUID를 발급한다.
-- [뉴스](app/news/article.py)는 원본 HTML의 코드 포인트 위치를 추적한다. `content[start:end]`로
-  확인하며 인라인 태그와 엔티티가 포함될 수 있다. Java에서는 `offsetByCodePoints`로 변환한다.
-  기업 후보는 본문에 나온 기업명 접미사로 찾으므로 누락과 오탐이 가능하다. 종목을 확정하지 않는다.
-- [공시 파일](app/news/archive.py)은 접수일과 접수번호에 맞는 경로만 열고 심볼릭 링크를 거부한다.
-  ZIP 크기와 SHA-256, 접수번호 XML의 CRC를 검사한다. 파일 접근 지연과 루트 미설정은 503
-  (`retryable=true`), 손상·지원하지 않는 형식·빈 본문은 422 (`retryable=false`)다.
-- [공시 파서](app/news/disclosure.py)는 DOCUMENT/BODY 아래의 P와 TABLE을 문서 순서로 읽는다.
-  표 바로 앞의 단위 문구와 표 제목을 결합한다. DTD를 차단하며 ZIP과 XML은 각각 최대 64 MiB,
-  표는 최대 100만 칸, 본문 탐색 깊이는 100단계로 제한한다. 기업명이 확인되는 첫 블록을 후보 근거로 쓴다.
-  정정 대상 접수번호가 불명확하면 원공시 ID와 근거 인덱스를 null로 둔다.
-- [본문 해시](app/news/common.py)가 같아도 출처와 문단 위치는 각 요청의 원본에 연결한다.
-  매체·URL·발행 시각은 백엔드가 `raw_ref`로 원문에서 조회한다.
+### 뉴스
+
+[normalize_news](app/news/article.py)는 수집기가 저장한 본문에서 문단별 코드 포인트 위치를 먼저 추적한다.
+`content[start:end]`에 인라인 태그와 엔티티가 포함될 수 있다. Java에서는 `offsetByCodePoints`로 변환한다.
+기업명 접미사를 사용하는 규칙은 누락과 오탐이 가능하다. 기업 후보의 종목은 확정하지 않는다.
+
+원문을 미리 치환하지 않고 여는 태그의 이름과 속성 구문, 닫는 꺾쇠를 확인한다.
+`<Head First Java>` 같은 작품명과 `PER<PBR` 같은 비교식은 뒤 문단까지 보존한다.
+`Copyright Act`나 ‘무단 전재 금지 조항’처럼 본문에 쓰인 표현은 저작권 안내로 자르지 않는다.
+본문 중간에 별도 ‘관련기사’ 제목과 날짜가 붙은 링크 목록이 있으면 목록 다음
+문단부터 다시 읽는다.
+
+기자 서명과 저작권 안내를 정리한 뒤 매체명과 문구가 일치하는 말미의 제보·구독·반응 안내를 제외한다.
+스포츠서울 추천 버튼 직전과 연합뉴스TV 사진 설명의 날짜 뒤에 붙은 기자 이메일을 지울 때는
+원문 범위의 끝도 조정한다. 남긴 문단 순서로 기업 후보와 본문 해시를 계산한다.
+수집 시 누락된 문단이나 다른 기사 목록의 혼입은 수집기에서 처리한다.
+
+한글이 없는 본문에서 매체명의 UTF-8 바이트를 잘못 해석한 흔적이 확인되면 `UNSUPPORTED_FORMAT`으로
+반환한다. 수집기에서 인코딩을 확인하고 원문을 복구한 뒤 다시 처리한다.
 
 ```bash
-uv run pytest -q tests/test_documents.py
+uv run python - <<'PY'
+import json
+from pathlib import Path
+from app.news.article import normalize_news
+from app.news.schemas import NewsRequest
+
+cases = json.loads(Path("docs/document-pipeline-v1/examples.json").read_text(encoding="utf-8"))
+for key in ("news_live", "news_initial"):
+    case = cases[key]
+    result = normalize_news(NewsRequest.model_validate(case["request"]))
+    assert result.model_dump(mode="json") == case["response"], key
+    print(key, "OK")
+PY
+check_document news_live
+check_document news_initial
+uv run pytest -q tests/test_news_normalization.py
+```
+
+### OpenDART 공시
+
+[normalize_dart](app/news/disclosure.py)는 [ZIP 검증](app/news/archive.py) 후 DOCUMENT/BODY 아래 P와 TABLE을 순서대로 읽는다.
+접수일·접수번호와 맞는 경로만 열고 심볼릭 링크와 DTD를 거부한다. ZIP 크기와 SHA-256, 대상 XML의 CRC를 검사한다.
+대상 XML은 STORED(무압축)와 DEFLATE만 지원하며 실제 해제 크기가 선언값과 일치해야 한다.
+루트 미설정·루트 열기 실패·파일 접근 지연은 503, 손상·미지원 형식·빈 본문은 422다. ZIP과 XML은 각각 최대 64 MiB, 표는
+최대 100만 칸, 본문 탐색 깊이는 100단계로 제한한다. 표 위 단위와 제목을 복원하고 기업명이 등장하는 첫 블록을
+후보 근거로 사용한다. 정정 대상이 모호하면 원접수번호와 근거 인덱스는 null이다.
+
+```bash
+DART_ARCHIVE_ROOT="$PWD/docs/document-pipeline-v1/dart" uv run python - <<'PY'
+import json
+from pathlib import Path
+from app.news.disclosure import normalize_dart
+from app.news.schemas import DartRequest
+
+cases = json.loads(Path("docs/document-pipeline-v1/examples.json").read_text(encoding="utf-8"))
+for key in ("dart_original", "dart_correction"):
+    case = cases[key]
+    result = normalize_dart(DartRequest.model_validate(case["request"]))
+    assert result.model_dump(mode="json") == case["response"], key
+    print(key, "OK")
+PY
+check_document dart_original
+check_document dart_correction
+uv run pytest -q tests/test_dart_normalization.py
+```
+
+### 자동 테스트
+
+```bash
+uv run pytest -q tests/test_document_contract.py
 uv run ruff check . && uv run ruff format --check . && uv run pytest -q
 ```
