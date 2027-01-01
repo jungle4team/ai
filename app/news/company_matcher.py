@@ -4,7 +4,7 @@
 """
 
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from threading import Lock
 
@@ -12,10 +12,11 @@ from app.stock_dictionary import DictionaryStore, Lookup, StockDictionary, busin
 
 from .aho_corasick import Automaton
 from .article import normalize_news
+from .common import NormalizationError
 from .schemas import Candidate, NewsParagraph, NewsRequest, NewsResponse
 
 # 아래 경계·공백·겹침 규칙을 바꾸면 이 값을 올린다. 같은 사전이라도 결과가 달라진다.
-MATCH_RULE = "name-match-1"
+MATCH_RULE = "name-match-2"
 CACHED_MATCHERS = 2
 # 사전은 한 글자 별칭을 거부하지만 한 글자 정식명은 받는다. "원"이라는 상장사가 "100억 원"에 걸린다.
 MIN_KEY_LENGTH = 2
@@ -25,13 +26,19 @@ WORD = "가-힣A-Za-z0-9"
 WORD_CHAR = re.compile(f"[{WORD}]")
 # 이름 뒤에 붙여 써도 그 회사를 가리키는 말. "그룹", "증권"처럼 다른 대상이 되는 명사는 넣지 않는다.
 SUFFIXES = ("측", "발", "향", "지주")
-# 조사와 "이다"의 활용형
-PARTICLES = (
-    "은 는 이 가 을 를 의 에 와 과 도 만 로 으로 랑 이랑 나 이나 든 이든 야 이야 에서 에게 께 께서 한테 서 "
-    "부터 까지 보다 처럼 만큼 마저 조차 밖에 마다 대로 뿐 라 이라 란 이란 라는 이라는 라며 이라며 "
-    "라고 이라고 라면 이라면 라도 이라도 로서 으로서 로써 으로써 로부터 으로부터 에선 에겐 커녕 "
-    "다 이다 였다 이었다 였던 이었던 였고 이었고 이며 며 이고 고 인 일 임 이지만 지만 인데 이면 면 "
-    "입니다 이자"
+# 조사는 아무 순서로나 붙지 않는다. 자리를 나누지 않으면 "인"+"도"가 "현대차인도"를 통과시킨다.
+# 뒤에 다른 조사를 더 달 수 있는 것
+LEADING = (
+    "에 에서 서 에게 께 께서 한테 로 으로 로서 으로서 로써 으로써 로부터 으로부터 와 과 랑 이랑 "
+    "부터 까지 보다 처럼 만큼 마저 조차 밖에 마다 대로 뿐 만"
+).split()
+# 조사 맨 끝에만 오는 것
+FINAL = "은 는 이 가 을 를 의 도 나 이나 든 이든 야 이야 라도 이라도 커녕 에선 에겐".split()
+# "이다"의 활용형. 뒤에 "도", "는"을 더 달 수 있는 것과 거기서 끝나야 하는 것
+OPEN_COPULA = "다 이다 고 이고 면서 이면서 라면서 이라면서 라서 이라서 라고 이라고 인데".split()
+COPULA = (
+    "였다 이었다 였던 이었던 였고 이었고 이며 며 인 일 이지만 지만 이면 면 입니다 이자 라 이라 "
+    "란 이란 라는 이라는 라며 이라며 라면 이라면 인가 임 임은 임이 임을 임에 임에도"
 ).split()
 
 
@@ -39,8 +46,13 @@ def _either(words: Sequence[str]) -> str:
     return "|".join(sorted(words, key=len, reverse=True))
 
 
-# 이름 바로 뒤에서 (접미사)(조사 최대 4개)를 읽고, 거기서 단어가 끝나야 한다. "F&F"처럼 &는 단어를 잇는다.
-TAIL = re.compile(f"(?:{_either(SUFFIXES)})?(?:{_either(PARTICLES)}){{0,4}}(?![{WORD}]|&[{WORD}])")
+# 이름 바로 뒤에서 (접미사)(조사 최대 3개)(끝 조사나 "이다")를 읽고, 거기서 단어가 끝나야 한다.
+# "F&F"처럼 &는 단어를 잇는다.
+TAIL = re.compile(
+    f"(?:{_either(SUFFIXES)})?(?:{_either(LEADING)}){{0,3}}"
+    f"(?:{_either(FINAL)}|(?:{_either(OPEN_COPULA)})[도는]?|{_either(COPULA)})?"
+    f"(?![{WORD}]|&[{WORD}])"
+)
 
 
 def _starts_word(text: str, start: int) -> bool:
@@ -104,8 +116,11 @@ class CompanyMatcher:
             if seams:
                 self._seams[term] = frozenset(seams)
 
-    def spans(self, text: str) -> list[tuple[int, int]]:
-        """문단 하나에서 경계 검사를 통과한 언급 범위. 겹치면 먼저 시작한 것, 같으면 긴 것."""
+    def spans(self, text: str, *, is_empty: Callable[[str], bool] = lambda _: False) -> list[tuple[int, int]]:
+        """문단 하나에서 경계 검사를 통과한 언급 범위. 겹치면 먼저 시작한 것, 같으면 긴 것.
+
+        is_empty가 참인 표기(그 날짜에 후보가 없음)는 겹치는 다른 이름에 자리를 내준다.
+        """
         folded = fold(text)
         found = []
         for i, j in self._automaton.finditer(folded.key):
@@ -116,10 +131,12 @@ class CompanyMatcher:
                 found.append((start, end))
 
         accepted: list[tuple[int, int]] = []
-        for start, end in sorted(found, key=lambda span: (span[0], -span[1])):
-            if not accepted or start >= accepted[-1][1]:
+        for start, end in sorted(
+            found, key=lambda span: (is_empty(text[span[0] : span[1]]), span[0], -span[1])
+        ):
+            if all(end <= left or start >= right for left, right in accepted):
                 accepted.append((start, end))
-        return accepted
+        return sorted(accepted)
 
     def _spacing_allowed(self, key: str, offsets: Sequence[int], start: int, end: int) -> bool:
         """공백을 지우고 찾으므로 "미래 산업"이 "미래산업"에 걸린다. 띄어 쓸 만한 자리만 받는다."""
@@ -129,17 +146,27 @@ class CompanyMatcher:
         )
 
     def match(self, blocks: Sequence[NewsParagraph], *, published_at: str) -> CompanyMatches:
-        on = business_date(published_at)
+        try:
+            on = business_date(published_at)
+        except OverflowError as exc:
+            # "9999-12-31T15:00:00Z"처럼 한국 날짜로 바꾸면 범위를 넘는 시각
+            raise NormalizationError("INVALID_INPUT") from exc
         candidates: list[Candidate] = []
         indexes: dict[tuple, int] = {}
         lookups: dict[str, Lookup] = {}
         mentions = []
+
+        def look(surface: str) -> Lookup:
+            if surface not in lookups:
+                lookups[surface] = self.dictionary.lookup(surface, on=on)
+            return lookups[surface]
+
         for block_index, block in enumerate(blocks):
-            for start, end in self.spans(block.text):
+            for start, end in self.spans(
+                block.text, is_empty=lambda surface: look(surface).outcome == "EMPTY"
+            ):
                 surface = block.text[start:end]
-                if surface not in lookups:
-                    lookups[surface] = self.dictionary.lookup(surface, on=on)
-                result = lookups[surface]
+                result = look(surface)
                 index = None
                 if result.outcome != "EMPTY":
                     # 한 종목으로 확인되면 별칭·정식명을 합치고, 나머지는 같은 이름끼리만 합친다.

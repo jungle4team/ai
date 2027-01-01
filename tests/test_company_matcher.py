@@ -11,6 +11,7 @@ import pytest
 from app.news import company_compare
 from app.news.aho_corasick import Automaton
 from app.news.article import normalize_news
+from app.news.common import NormalizationError
 from app.news.company_matcher import MATCH_RULE, CompanyMatcher, MatcherCache, match_news
 from app.news.schemas import NewsRequest
 from app.stock_dictionary import DictionaryError, DictionaryStore, NotReady
@@ -214,10 +215,51 @@ NAMES = [
         ("F&F는 올랐다", ["F&F"]),
         ("SK&C는 옛 이름", []),
         ("SK C&C는 옛 이름", ["SK"]),
+        # 조사처럼 보이는 글자를 아무 순서로나 이으면 다른 낱말이 된다
+        ("현대차인도가 상장했다.", []),
+        ("현대차인도는 올랐다", []),
+        ("현대차인도의 목표", []),
+        ("가상전자도서가 나왔다", []),
     ],
 )
 def test_word_boundaries(tmp_path, text, expected):
     assert surfaces(matcher_for(tmp_path, NAMES), text) == expected
+
+
+@pytest.mark.parametrize(
+    "tail",
+    "에서부터 에게서는 까지만은 만으로는 에서만큼은 와만 뿐만 뿐이다 만이 부터다 까지였다 "
+    "인데도 라고도 임에도 이면서 라서 인가 서만 에선 와의 보다는 만큼이나 로부터의 이라고는".split(),
+)
+def test_particle_combinations_are_still_accepted(tmp_path, tail):
+    assert surfaces(matcher_for(tmp_path, NAMES), f"현대차{tail} 밝혔다") == ["현대차"]
+
+
+def test_expired_longer_name_does_not_hide_a_current_shorter_one(tmp_path):
+    old = {**alias("현대차AI", 2), "valid_from": "2020-01-01", "valid_until": "2025-01-01"}
+    publish(tmp_path, ["현대차", "가상전자"], [old])
+    matchers = MatcherCache(DictionaryStore(tmp_path / "store"))
+
+    _, matches = match_news(article("<p>현대차 AI 투자 확대</p>"), matchers)
+
+    assert [(m.surface, m.lookup.outcome) for m in matches.mentions] == [("현대차", "SINGLE")]
+    assert [c.name for c in matches.candidates] == ["현대차"]
+
+
+def test_date_outside_korean_calendar_fails_only_that_article(tmp_path, capsys, monkeypatch):
+    publish(tmp_path)
+    good = CASES["각각 등장한 두 종목"]["raw_input"]
+    bad = {**good, "published_at": "9999-12-31T15:00:00Z"}
+    with pytest.raises(NormalizationError):
+        match_news(news({"raw_input": bad}), MatcherCache(DictionaryStore(tmp_path / "store")))
+    lines = [json.dumps(raw, ensure_ascii=False) + "\n" for raw in (good, bad, good)]
+    monkeypatch.setattr("sys.stdin", lines)
+
+    assert company_compare.main(["--store", str(tmp_path / "store"), "--jsonl"]) == 0
+
+    report = json.loads(capsys.readouterr().out)
+    assert report["articles"] == 2
+    assert report["failed"] == {"INVALID_INPUT": 1}
 
 
 @pytest.mark.parametrize(

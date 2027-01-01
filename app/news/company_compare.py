@@ -91,20 +91,22 @@ def benchmark(lines: Iterable[str], store: DictionaryStore) -> dict:
             request = NewsRequest.model_validate(_request(number, json.loads(line)))
             began = perf_counter()
             result = normalize_news(request)
-            times["normalize"].append(perf_counter() - began)
+            normalized = perf_counter() - began
+            began = perf_counter()
+            matches = matcher.match(result.blocks, published_at=request.input.published_at)
+            matched = perf_counter() - began
         except NormalizationError as exc:
             failed[exc.code] += 1
             continue
         except ValueError:
             failed["INVALID_INPUT"] += 1
             continue
+        times["normalize"].append(normalized)
+        times["matcher"].append(matched)
 
         began = perf_counter()
         suffix_names = [name for block in result.blocks for name in COMPANY.findall(block.text)]
         times["baseline"].append(perf_counter() - began)
-        began = perf_counter()
-        matches = matcher.match(result.blocks, published_at=request.input.published_at)
-        times["matcher"].append(perf_counter() - began)
 
         before = {fold(name).key: name for name in suffix_names}
         after = {m.lookup.key: m.surface for m in matches.mentions}
