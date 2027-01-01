@@ -57,7 +57,8 @@ def _match(dictionary: StockDictionary, index: int, candidate: Candidate, on: da
     if candidate.stock_code:
         # 공시의 이름은 법인명이라 종목명과 다를 수 있다. 다른 종목을 가리킬 때만 보류한다.
         named = dictionary.lookup(candidate.name, on=on)
-        named_ids = {other.stock_id for other in (*named.candidates, *named.unverified)}
+        # 확인된 이름이 있으면 그것과만 비교한다. 섞으면 시점 미확인 별칭이 확인된 충돌을 지운다.
+        named_ids = {other.stock_id for other in (named.candidates or named.unverified)}
         if named_ids and stock.stock_id not in named_ids:
             return Match(index, "AMBIGUOUS")
     return Match(index, "MATCHED", stock.stock_id, stock.symbol, stock.market)

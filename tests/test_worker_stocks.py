@@ -83,6 +83,15 @@ def test_delisted_stock_stays_matched_only_while_it_was_seen(store, code):
     assert lookup.match(found, on=NEXT_DAY) == [Match(0, "NOT_FOUND")]
 
 
+@pytest.mark.parametrize("owner, status", [(101, "MATCHED"), (104, "AMBIGUOUS")])
+def test_unverified_name_is_compared_when_no_name_is_verified(store, owner, status):
+    alias = {"alias": "가상테크", "stock_id": owner, "kind": "FORMER_NAME", "reviewed": True}
+    alias |= {"valid_from": None, "valid_until": None, "source": "synthetic-review"}
+    publish(store, [ROW, ROW | {"id": 104, "symbol": "000003", "name": "가상통신"}], [alias])
+    (match,) = StockLookup(store).match([candidate("가상테크", "000001")], on=FIRST_SEEN)
+    assert match.status == status
+
+
 def test_one_document_reads_one_dictionary_version(store, monkeypatch):
     publish(store, [ROW])
     opened = []

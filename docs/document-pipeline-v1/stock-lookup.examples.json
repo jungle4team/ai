@@ -36,6 +36,19 @@
       "matches": [{"candidate_index": 0, "status": "AMBIGUOUS", "stock_id": null, "symbol": null, "market": null}]
     }
   },
+  "unverified_alias_keeps_conflict": {
+    "listings": [
+      {"id": 101, "symbol": "000001", "name": "가상기계", "market": "KOSPI", "stockType": "COMMON"},
+      {"id": 104, "symbol": "000003", "name": "가상전자", "market": "KOSPI", "stockType": "COMMON"}
+    ],
+    "reviewed_aliases": [{"alias": "가상전자", "stock_id": 101, "kind": "FORMER_NAME", "valid_from": null, "valid_until": null, "source": "synthetic-review", "reviewed": true}],
+    "company_candidates": [{"name": "가상전자", "corp_code": "00000001", "stock_code": "000001", "block_index": 0}],
+    "on": "2026-12-30",
+    "expected": {
+      "retry": false,
+      "matches": [{"candidate_index": 0, "status": "AMBIGUOUS", "stock_id": null, "symbol": null, "market": null}]
+    }
+  },
   "name_exact_with_partial": {
     "listings": [
       {"id": 101, "symbol": "000001", "name": "가상 전자", "market": "KOSPI", "stockType": "COMMON"},
