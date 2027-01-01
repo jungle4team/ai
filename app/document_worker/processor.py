@@ -5,7 +5,7 @@ import logging
 import time
 from collections import OrderedDict
 from collections.abc import Callable
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from threading import Lock
 from typing import Literal
 
@@ -23,6 +23,7 @@ from .stocks import StockLookup
 from .store import Store
 
 log = logging.getLogger(__name__)
+KST = timezone(timedelta(hours=9))
 
 
 class Failure(DTO):
@@ -82,15 +83,14 @@ def attempt[T](operation: Callable[[], T], sleep: Callable[[float], None]) -> T:
         sleep(delay)
 
 
-def historical(event: Collected, raw: dict) -> bool:
-    # Compare the document and registration dates in the market's time zone.
-    if event.collection_mode != "REALTIME":
-        return True
-    seoul = timezone(timedelta(hours=9))
-    date = datetime.fromisoformat(event.occurred_at).astimezone(seoul).date()
+def published_on(raw: dict) -> date:
+    """문서를 발행한 한국 날짜. 발행 시각이 없는 공시는 접수일을 쓴다."""
     if raw["published_at"] is None:
-        return raw["receipt_date"] < date.isoformat()
-    return datetime.fromisoformat(raw["published_at"]).astimezone(seoul).date() < date
+        return date.fromisoformat(raw["receipt_date"])
+    try:
+        return datetime.fromisoformat(raw["published_at"]).astimezone(KST).date()
+    except OverflowError as exc:
+        raise ProcessingError("INVALID_INPUT", "발행 시각이 날짜 범위를 벗어남") from exc
 
 
 class Processor:
@@ -116,7 +116,7 @@ class Processor:
         result = attempt(lambda: normalize(event, raw), self.sleep)
         self.evidence.verify(result)
         matches = attempt(
-            lambda: self.stocks.match(result.company_candidates, historical=historical(event, raw)),
+            lambda: self.stocks.match(result.company_candidates, on=published_on(raw)),
             self.sleep,
         )
         return attempt(lambda: self.store.save(event, result, matches), self.sleep)
