@@ -10,6 +10,7 @@ from xml.etree import ElementTree as ET
 from zipfile import ZIP_DEFLATED, ZIP_STORED, BadZipFile, ZipFile, ZipInfo
 
 from .common import NormalizationError
+from .markup import check_repaired, is_html, parse_html, repair_xml
 from .schemas import DartRequest
 
 MAX_BYTES = 64 * 1024 * 1024
@@ -82,7 +83,21 @@ def read_member(archive: ZipFile, stream: BytesIO, entry: ZipInfo) -> bytes:
         return xml
 
 
-def read_document(request: DartRequest) -> tuple[str, ET.Element]:
+def parse_xml(data: bytes) -> ET.Element:
+    try:
+        return ET.fromstring(data, parser=ET.XMLParser(target=DocumentBuilder()))
+    except ET.ParseError:
+        # Retry once, only with characters whose meaning is clear escaped in memory.
+        repaired = repair_xml(data)
+        if repaired is None:
+            raise
+        root = ET.fromstring(repaired, parser=ET.XMLParser(target=DocumentBuilder()))
+        check_repaired(root)
+        return root
+
+
+def read_document(request: DartRequest) -> tuple[str, ET.Element, bool]:
+    """Return the member name, the node to read and whether it is HTML."""
     data = read_archive(request)
     expected = request.raw_ref.document_id + ".xml"
     try:
@@ -98,11 +113,14 @@ def read_document(request: DartRequest) -> tuple[str, ET.Element]:
     except (BadZipFile, EOFError, OSError, ValueError, zlib.error, struct.error) as exc:
         raise NormalizationError("INVALID_ARCHIVE") from exc
 
+    # The member is always named .xml. Its first element says what it really is.
+    if is_html(xml):
+        return entry.filename, parse_html(xml), True
     try:
-        root = ET.fromstring(xml, parser=ET.XMLParser(target=DocumentBuilder()))
+        root = parse_xml(xml)
     except (ET.ParseError, ValueError, LookupError) as exc:
         raise NormalizationError("UNSUPPORTED_FORMAT") from exc
     body = root.find("BODY")
     if root.tag != "DOCUMENT" or body is None:
         raise NormalizationError("UNSUPPORTED_FORMAT")
-    return entry.filename, body
+    return entry.filename, body, False
