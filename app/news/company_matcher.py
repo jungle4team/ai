@@ -4,7 +4,8 @@
 """
 
 import re
-from collections.abc import Callable, Sequence
+from bisect import bisect_left
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from threading import Lock
 
@@ -16,7 +17,7 @@ from .common import NormalizationError
 from .schemas import Candidate, NewsParagraph, NewsRequest, NewsResponse
 
 # 아래 경계·공백·겹침 규칙을 바꾸면 이 값을 올린다. 같은 사전이라도 결과가 달라진다.
-MATCH_RULE = "name-match-2"
+MATCH_RULE = "name-match-3"
 CACHED_MATCHERS = 2
 # 사전은 한 글자 별칭을 거부하지만 한 글자 정식명은 받는다. "원"이라는 상장사가 "100억 원"에 걸린다.
 MIN_KEY_LENGTH = 2
@@ -26,33 +27,25 @@ WORD = "가-힣A-Za-z0-9"
 WORD_CHAR = re.compile(f"[{WORD}]")
 # 이름 뒤에 붙여 써도 그 회사를 가리키는 말. "그룹", "증권"처럼 다른 대상이 되는 명사는 넣지 않는다.
 SUFFIXES = ("측", "발", "향", "지주")
-# 조사는 아무 순서로나 붙지 않는다. 자리를 나누지 않으면 "인"+"도"가 "현대차인도"를 통과시킨다.
-# 뒤에 다른 조사를 더 달 수 있는 것
-LEADING = (
-    "에 에서 서 에게 께 께서 한테 로 으로 로서 으로서 로써 으로써 로부터 으로부터 와 과 랑 이랑 "
-    "부터 까지 보다 처럼 만큼 마저 조차 밖에 마다 대로 뿐 만"
+# 조사와 "이다"의 활용형. 종류를 가리지 않고 잇는다. 허용 조합을 좁히면 "라고만", "였다고" 같은
+# 정상 표현이 빠지는데, 후보를 뽑는 단계에서 놓친 기업은 뒤에서 되살릴 수 없다.
+PARTICLES = (
+    "은 는 이 가 을 를 의 에 와 과 만 로 으로 랑 이랑 나 이나 든 이든 야 이야 에서 에게 께 께서 한테 서 "
+    "부터 까지 보다 처럼 만큼 마저 조차 밖에 마다 대로 뿐 라 이라 란 이란 라는 이라는 라며 이라며 "
+    "라고 이라고 라면 이라면 라도 이라도 로서 으로서 로써 으로써 로부터 으로부터 에선 에겐 커녕 "
+    "다 이다 였다 이었다 였던 이었던 였고 이었고 이며 며 이고 고 일 임 이지만 지만 인데 이면 면 "
+    "입니다 이자"
 ).split()
-# 조사 맨 끝에만 오는 것
-FINAL = "은 는 이 가 을 를 의 도 나 이나 든 이든 야 이야 라도 이라도 커녕 에선 에겐".split()
-# "이다"의 활용형. 뒤에 "도", "는"을 더 달 수 있는 것과 거기서 끝나야 하는 것
-OPEN_COPULA = "다 이다 고 이고 면서 이면서 라면서 이라면서 라서 이라서 라고 이라고 인데".split()
-COPULA = (
-    "였다 이었다 였던 이었던 였고 이었고 이며 며 인 일 이지만 지만 이면 면 입니다 이자 라 이라 "
-    "란 이란 라는 이라는 라며 이라며 라면 이라면 인가 임 임은 임이 임을 임에 임에도"
-).split()
+# "도"와 "인"은 뒤에 다른 조각을 이으면 딴 낱말이 된다("가상전자도서", "현대차인도"). 그래서 끝에만 온다.
+LAST = "(?:도|인(?:만큼은?|가)?)?"
 
 
 def _either(words: Sequence[str]) -> str:
     return "|".join(sorted(words, key=len, reverse=True))
 
 
-# 이름 바로 뒤에서 (접미사)(조사 최대 3개)(끝 조사나 "이다")를 읽고, 거기서 단어가 끝나야 한다.
-# "F&F"처럼 &는 단어를 잇는다.
-TAIL = re.compile(
-    f"(?:{_either(SUFFIXES)})?(?:{_either(LEADING)}){{0,3}}"
-    f"(?:{_either(FINAL)}|(?:{_either(OPEN_COPULA)})[도는]?|{_either(COPULA)})?"
-    f"(?![{WORD}]|&[{WORD}])"
-)
+# 이름 뒤에서 (접미사)(조사 4개까지)(도·인)을 읽고 거기서 단어가 끝나야 한다. "F&F"처럼 &는 단어를 잇는다.
+TAIL = re.compile(f"(?:{_either(SUFFIXES)})?(?:{_either(PARTICLES)}){{0,4}}{LAST}(?![{WORD}]|&[{WORD}])")
 
 
 def _starts_word(text: str, start: int) -> bool:
@@ -67,6 +60,15 @@ def _starts_word(text: str, start: int) -> bool:
 def _gaps(offsets: Sequence[int], start: int, end: int) -> list[int]:
     """키의 [start, end) 안에서 원문에 공백이 있던 자리(키 인덱스)."""
     return [i for i in range(start + 1, end) if offsets[i] != offsets[i - 1] + 1]
+
+
+def _first_longest(spans: Iterable[tuple[int, int]]) -> list[tuple[int, int]]:
+    """시작 순(같으면 긴 것 먼저)으로 받아 겹치지 않는 것만 남긴다."""
+    accepted: list[tuple[int, int]] = []
+    for start, end in spans:
+        if not accepted or start >= accepted[-1][1]:
+            accepted.append((start, end))
+    return accepted
 
 
 def _script_seam(left: str, right: str) -> bool:
@@ -130,13 +132,18 @@ class CompanyMatcher:
             if self._spacing_allowed(folded.key, folded.offsets, i, j):
                 found.append((start, end))
 
-        accepted: list[tuple[int, int]] = []
-        for start, end in sorted(
-            found, key=lambda span: (is_empty(text[span[0] : span[1]]), span[0], -span[1])
-        ):
-            if all(end <= left or start >= right for left, right in accepted):
-                accepted.append((start, end))
-        return sorted(accepted)
+        current, empty = [], []
+        for span in sorted(found, key=lambda span: (span[0], -span[1])):
+            (empty if is_empty(text[span[0] : span[1]]) else current).append(span)
+        accepted = _first_longest(current)
+        starts = [start for start, _ in accepted]
+        # accepted는 겹치지 않고 시작 순이라, 끝보다 앞에서 시작한 마지막 하나만 보면 된다.
+        free = [
+            (start, end)
+            for start, end in empty
+            if not (i := bisect_left(starts, end)) or accepted[i - 1][1] <= start
+        ]
+        return sorted(accepted + _first_longest(free))
 
     def _spacing_allowed(self, key: str, offsets: Sequence[int], start: int, end: int) -> bool:
         """공백을 지우고 찾으므로 "미래 산업"이 "미래산업"에 걸린다. 띄어 쓸 만한 자리만 받는다."""

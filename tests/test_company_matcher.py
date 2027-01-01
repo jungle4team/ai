@@ -229,7 +229,8 @@ def test_word_boundaries(tmp_path, text, expected):
 @pytest.mark.parametrize(
     "tail",
     "에서부터 에게서는 까지만은 만으로는 에서만큼은 와만 뿐만 뿐이다 만이 부터다 까지였다 "
-    "인데도 라고도 임에도 이면서 라서 인가 서만 에선 와의 보다는 만큼이나 로부터의 이라고는".split(),
+    "인데도 라고도 임에도 이면서 라서 인가 서만 에선 와의 보다는 만큼이나 로부터의 이라고는 "
+    "라고만 였다고 였다면 는커녕 인만큼".split(),
 )
 def test_particle_combinations_are_still_accepted(tmp_path, tail):
     assert surfaces(matcher_for(tmp_path, NAMES), f"현대차{tail} 밝혔다") == ["현대차"]
@@ -254,6 +255,23 @@ def test_date_outside_korean_calendar_fails_only_that_article(tmp_path, capsys, 
         match_news(news({"raw_input": bad}), MatcherCache(DictionaryStore(tmp_path / "store")))
     lines = [json.dumps(raw, ensure_ascii=False) + "\n" for raw in (good, bad, good)]
     monkeypatch.setattr("sys.stdin", lines)
+
+    assert company_compare.main(["--store", str(tmp_path / "store"), "--jsonl"]) == 0
+
+    report = json.loads(capsys.readouterr().out)
+    assert report["articles"] == 2
+    assert report["failed"] == {"INVALID_INPUT": 1}
+
+
+def test_ending_after_a_longer_name_does_not_leave_only_its_prefix(tmp_path):
+    assert surfaces(matcher_for(tmp_path, NAMES), "공급사는 SK 하이닉스라고만 밝혔다.") == ["SK 하이닉스"]
+
+
+def test_too_deeply_nested_line_fails_only_that_article(tmp_path, capsys, monkeypatch):
+    publish(tmp_path)
+    good = json.dumps(CASES["각각 등장한 두 종목"]["raw_input"], ensure_ascii=False) + "\n"
+    deep = '{"content":' + "[" * 10000 + "]" * 10000 + "}\n"
+    monkeypatch.setattr("sys.stdin", [good, deep, good])
 
     assert company_compare.main(["--store", str(tmp_path / "store"), "--jsonl"]) == 0
 

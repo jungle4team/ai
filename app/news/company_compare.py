@@ -98,7 +98,7 @@ def benchmark(lines: Iterable[str], store: DictionaryStore) -> dict:
         except NormalizationError as exc:
             failed[exc.code] += 1
             continue
-        except ValueError:
+        except (ValueError, RecursionError):
             failed["INVALID_INPUT"] += 1
             continue
         times["normalize"].append(normalized)
