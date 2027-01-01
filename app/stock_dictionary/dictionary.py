@@ -70,6 +70,11 @@ def _judge_window(window: NameWindow, on: date) -> Verdict:
     return "UNVERIFIED" if on < window.gone_on else None
 
 
+def _official(window: NameWindow, *, latest: bool) -> Evidence:
+    kind = "OFFICIAL_NAME" if latest else "PAST_OFFICIAL_NAME"
+    return Evidence(window.name, kind, window.first_seen_on, window.gone_on, OFFICIAL_SOURCE)
+
+
 def _cap_delisted(verdict: Verdict, record: StockRecord, on: date) -> Verdict:
     """사라진 종목은 마지막으로 확인한 날 뒤에는 별칭이 열려 있어도 확정하지 않는다."""
     last = record.names[-1]
@@ -92,16 +97,16 @@ class StockDictionary:
                 former.add((alias.stock_id, key))
             evidence = Evidence(alias.alias, alias.kind, alias.valid_from, alias.valid_until, alias.source)
             self._add(key, alias.stock_id, evidence, alias)
+        self._symbols: dict[str, list[int]] = {}
         for record in content.stocks:
+            self._symbols.setdefault(record.symbol, []).append(record.stock_id)
             for position, window in enumerate(record.names):
                 key = search_key(window.name)
                 latest = position == len(record.names) - 1
                 # 검수한 옛 사명이 있으면 관측으로 추정한 구간보다 그 기록을 따른다.
                 if not latest and (record.stock_id, key) in former:
                     continue
-                kind = "OFFICIAL_NAME" if latest else "PAST_OFFICIAL_NAME"
-                evidence = Evidence(window.name, kind, window.first_seen_on, window.gone_on, OFFICIAL_SOURCE)
-                self._add(key, record.stock_id, evidence, window)
+                self._add(key, record.stock_id, _official(window, latest=latest), window)
         self._terms = tuple(sorted(self._index))
 
     def _add(self, key: str, stock_id: int, evidence: Evidence, origin) -> None:
@@ -130,7 +135,22 @@ class StockDictionary:
                 verdict = _cap_delisted(_judge_alias(origin, on), record, on)
             if verdict:
                 verdicts.setdefault(stock_id, {}).setdefault(verdict, []).append(evidence)
+        return self._result(surface, key, on, verdicts)
 
+    def lookup_symbol(self, symbol: str, *, on: date) -> Lookup:
+        """공시처럼 원문에 6자리 종목 코드가 있을 때 쓴다. 이름은 보지 않는다."""
+        verdicts: dict[int, dict[str, list[Evidence]]] = {}
+        for stock_id in self._symbols.get(symbol, []):
+            names = self._records[stock_id].names
+            for position, window in enumerate(names):
+                if verdict := _judge_window(window, on):
+                    evidence = _official(window, latest=position == len(names) - 1)
+                    verdicts.setdefault(stock_id, {}).setdefault(verdict, []).append(evidence)
+        return self._result(symbol, symbol, on, verdicts)
+
+    def _result(
+        self, surface: str, key: str, on: date, verdicts: dict[int, dict[str, list[Evidence]]]
+    ) -> Lookup:
         candidates, unverified = [], []
         for stock_id in sorted(verdicts):
             grouped = verdicts[stock_id]
