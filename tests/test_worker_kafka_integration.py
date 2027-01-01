@@ -7,15 +7,18 @@ import subprocess
 import sys
 import time
 from contextlib import closing, contextmanager
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from datetime import date
 from pathlib import Path
-from threading import Thread
 from uuid import uuid4
 
 import psycopg
 import pytest
 from confluent_kafka import Consumer, Producer, TopicPartition
 from psycopg.types.json import Jsonb
+
+from app.stock_dictionary import DictionaryStore
+from app.stock_dictionary.build import Policy, build
+from app.stock_dictionary.source import Listing
 
 BROKER = os.getenv("TEST_DOCUMENT_KAFKA")
 pytestmark = pytest.mark.skipif(
@@ -28,13 +31,28 @@ INPUT = "documents.collected.realtime"
 OUTPUT = "documents.normalized.realtime"
 
 
+def publish_dictionary(path, observed_on):
+    lookups = json.loads((CONTRACT / "stock-lookup.examples.json").read_text(encoding="utf-8"))
+    content, report = build(
+        [Listing(**lookups["code_exact"]["listings"][0])],
+        [],
+        observed_on=observed_on,
+        baseline=None,
+        baseline_checked_on=None,
+        policy=Policy(min_per_market=0),
+    )
+    store = DictionaryStore(path)
+    with store.writer_lock():
+        store.publish(content, observed_at=f"{observed_on}T00:00:00Z", report=report)
+
+
 @contextmanager
-def worker(command, dsn, mode="realtime", backend="http://127.0.0.1:1"):
+def worker(command, dsn, dictionary, mode="realtime"):
     env = dict(
         os.environ,
         CRAWLER_DATABASE_URL=dsn,
         AI_DATABASE_URL=dsn,
-        BACKEND_BASE_URL=backend,
+        STOCK_DICTIONARY_DIR=str(dictionary),
         KAFKA_BOOTSTRAP_SERVERS=BROKER,
         DART_ARCHIVE_ROOT=str(CONTRACT / "dart"),
     )
@@ -114,7 +132,9 @@ def producer():
     return producer
 
 
-def test_normalize_publish_independent_groups(worker_dsn, producer):
+def test_normalize_publish_independent_groups(worker_dsn, producer, tmp_path):
+    # 기업 후보가 없는 입력이므로 사전을 만들지 않아도 처리돼야 한다.
+    missing = tmp_path / "dictionary"
     sample = json.loads((CONTRACT / "examples.json").read_text())["news_live"]
     document_id = str(uuid4().int % 10**15 + 1)
     key = f"PUBLISHER:{document_id}"
@@ -128,7 +148,7 @@ def test_normalize_publish_independent_groups(worker_dsn, producer):
         db.execute("""CREATE VIEW pipeline.document_versions AS
                    SELECT 'PUBLISHER' AS source, 'NEWS' AS document_type, 'REALTIME' AS collection_mode,
                           document_id, document_version, input FROM test_inputs""")
-        with worker("consume", worker_dsn), worker("publish", worker_dsn):
+        with worker("consume", worker_dsn, missing), worker("publish", worker_dsn, missing):
             for version, copies in ((1, 10), (2, 1)):
                 ref = sample["collected"]["raw_ref"] | {
                     "document_id": document_id,
@@ -150,7 +170,7 @@ def test_normalize_publish_independent_groups(worker_dsn, producer):
             assert counts == (2, 2, 2, 2)
 
 
-def test_backfill_stock_dlt_then_replay(worker_dsn, producer):
+def test_backfill_stock_dlt_then_replay(worker_dsn, producer, tmp_path):
     sample = json.loads((CONTRACT / "examples.json").read_text())["dart_correction"]
     key, cause = sample["key"], str(uuid4())
     event = sample["collected"] | {"event_id": cause}
@@ -162,36 +182,25 @@ def test_backfill_stock_dlt_then_replay(worker_dsn, producer):
                    'DISCLOSURE' AS document_type, NULL::text AS collection_mode,
                    '20261229000002' AS document_id, 1 AS document_version, input FROM raw""")
 
-    calls = []
-
-    class Backend(BaseHTTPRequestHandler):
-        def do_GET(self):
-            calls.append(self.path)
-            self.send_response(503 if len(calls) <= 4 else 200)
-            self.end_headers()
-            self.wfile.write(b'{"data":[]}')
-
-    with HTTPServer(("127.0.0.1", 0), Backend) as server:
-        thread = Thread(target=server.serve_forever, daemon=True)
-        thread.start()
-        args = (worker_dsn, "backfill", f"http://127.0.0.1:{server.server_port}")
-        try:
-            with worker("consume", *args):
-                msg = send(producer, key, event, 1, "documents.collected.backfill")
-                failed, dlt = receive("test-dlt", key, cause, "dlt.normalize.backfill")
-                wait_committed("normalize", msg)
-                assert failed["original_event"] == event
-                assert failed["attempts"] == 4 and failed["offset"] == str(msg.offset())
-                assert failed["error"]["code"] == "TEMPORARY_UNAVAILABLE"
-                with psycopg.connect(worker_dsn) as db:
-                    assert db.execute("SELECT count(*) FROM document_work").fetchone() == (0,)
-            with worker("replay", *args), worker("publish", *args):
-                result, _ = receive("chunk", key, cause, "documents.normalized.backfill")
-                wait_committed("replay.normalize", dlt)
-                assert result["collection_mode"] is None and result["processing_mode"] == "BACKFILL"
-                assert result["body_hash"] == sample["response"]["body_hash"]
-                assert receive("analyze", key, cause, "documents.normalized.backfill")[0] == result
-                assert len(calls) == 5 and all("query=000001" in url for url in calls)
-        finally:
-            server.shutdown()
-            thread.join(timeout=3)
+    dictionary = tmp_path / "dictionary"  # 처음에는 사전이 없다.
+    args = (worker_dsn, dictionary, "backfill")
+    with worker("consume", *args):
+        msg = send(producer, key, event, 1, "documents.collected.backfill")
+        failed, dlt = receive("test-dlt", key, cause, "dlt.normalize.backfill")
+        wait_committed("normalize", msg)
+        assert failed["original_event"] == event
+        assert failed["attempts"] == 4 and failed["offset"] == str(msg.offset())
+        assert failed["error"]["code"] == "TEMPORARY_UNAVAILABLE"
+        with psycopg.connect(worker_dsn) as db:
+            assert db.execute("SELECT count(*) FROM document_work").fetchone() == (0,)
+    # 접수일에 확인한 사전이므로, 처리한 날이 아니라 접수일로 대조해야 확정된다.
+    publish_dictionary(dictionary, date.fromisoformat(sample["request"]["input"]["receipt_date"]))
+    with worker("replay", *args), worker("publish", *args):
+        result, _ = receive("chunk", key, cause, "documents.normalized.backfill")
+        wait_committed("replay.normalize", dlt)
+        assert result["collection_mode"] is None and result["processing_mode"] == "BACKFILL"
+        assert result["body_hash"] == sample["response"]["body_hash"]
+        assert receive("analyze", key, cause, "documents.normalized.backfill")[0] == result
+        with psycopg.connect(worker_dsn) as db:
+            matches = db.execute("SELECT status, symbol FROM document_company_matches").fetchall()
+        assert matches == [("MATCHED", "000001")]

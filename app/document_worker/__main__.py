@@ -3,9 +3,10 @@ import logging
 import os
 from pathlib import Path
 
-import httpx
 import psycopg
 from dotenv import load_dotenv
+
+from app.stock_dictionary import DictionaryStore
 
 from .consumer import consume
 from .processor import Processor
@@ -37,7 +38,6 @@ def main():
         )
         worker.add_argument("mode", choices=("realtime", "backfill"))
         worker.add_argument("--workers", type=int, choices=range(1, 4), default=3)
-        worker.add_argument("--api-limit", type=int, choices=range(1, 4), default=2)
     args = parser.parse_args()
     dsn = required("AI_DATABASE_URL")
     if args.command == "migrate":
@@ -45,19 +45,15 @@ def main():
         with psycopg.connect(dsn, connect_timeout=5) as conn:
             conn.execute(sql)
     elif args.command in ("consume", "replay"):
-        for name in ("httpx", "httpx2"):
-            logging.getLogger(name).setLevel(logging.WARNING)
         servers = required("KAFKA_BOOTSTRAP_SERVERS")
         required("DART_ARCHIVE_ROOT")
-        backend = os.getenv("BACKEND_BASE_URL", "http://127.0.0.1:8080")
-        with httpx.Client(base_url=backend, timeout=3) as client:
-            processor = Processor(
-                required("CRAWLER_DATABASE_URL"),
-                Store(dsn),
-                StockLookup(client, args.api_limit),
-                kafka_sender(servers),
-            )
-            consume(servers, args.mode, processor, args.workers, replay=args.command == "replay")
+        processor = Processor(
+            required("CRAWLER_DATABASE_URL"),
+            Store(dsn),
+            StockLookup(DictionaryStore(required("STOCK_DICTIONARY_DIR"))),
+            kafka_sender(servers),
+        )
+        consume(servers, args.mode, processor, args.workers, replay=args.command == "replay")
     elif args.command == "publish":
         relay(dsn, args.mode, kafka_sender(required("KAFKA_BOOTSTRAP_SERVERS")))
     elif args.command == "export":
