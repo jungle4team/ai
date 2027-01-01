@@ -616,3 +616,74 @@ def test_table_in_a_section_title(tmp_path, dart):
     )
     table, paragraph = normalized(tmp_path, dart, data)["blocks"]
     assert (grid(table), paragraph["text"]) == ([["100억원"]], "b")
+
+
+def xml_cells(*cells):
+    """One DART XML row. "|" marks where the format starts a SPAN, which it writes on a new line."""
+    written = []
+    for cell in cells:
+        head, *rest = cell.split("|")
+        written.append(f"<TD>{head}" + "".join(f"\n<SPAN>{part}</SPAN>" for part in rest) + "</TD>")
+    return f"<DOCUMENT><BODY><TABLE><TR>{''.join(written)}</TR></TABLE></BODY></DOCUMENT>"
+
+
+@pytest.mark.parametrize(
+    ("cell", "text"),
+    [
+        ("|4,96|0", "4,960"),  # an unfinished comma group
+        ("4,96|0원", "4,960원"),
+        ("1|,000억원", "1,000억원"),  # no number starts with a comma
+        ("699,|386", "699,386"),  # no number ends with one
+        ("|2|0,293,089주", "20,293,089주"),  # nor starts "0,"
+        ("|156,|019|,400", "156,019,400"),
+        ("(25,52|8)", "(25,528)"),
+        ("|1,09|9,272.5", "1,099,272.5"),
+    ],
+)
+def test_number_split_by_emphasis(tmp_path, dart, cell, text):
+    (table,) = normalized(tmp_path, dart, xml_cells(cell))["blocks"]
+    assert grid(table) == [[text]]
+
+
+@pytest.mark.parametrize(
+    ("cell", "text"),
+    [
+        # Two values on two lines use the same markup as one number in two spans.
+        ("4,331,336|4,331,336", "4,331,336 4,331,336"),
+        ("68,500,000,000|93.78", "68,500,000,000 93.78"),
+        ("2026.12.31|2026.12.31", "2026.12.31 2026.12.31"),
+        ("227|227", "227 227"),
+        ("11:00|2. 장소", "11:00 2. 장소"),
+        # Likely one value, but either side could stand alone.
+        ("202|7년", "202 7년"),
+        ("10.0|0", "10.0 0"),
+        ("2026.|09.30", "2026. 09.30"),
+        ("10,113|.06", "10,113 .06"),
+        ("1,000.|01. 개요", "1,000. 01. 개요"),  # a list number after a sentence
+        # One certain break does not decide the others, and half a number reads as another number.
+        ("|18|6|,691|,483", "18 6 ,691 ,483"),
+        # Footnote numbers, not a grouped number.
+        ("(주1,|100)", "(주1, 100)"),
+        # A space of its own, or a blank line, is not the format's newline.
+        ("4,96 |0", "4,96 0"),
+        ("4,96\n|0", "4,96 0"),
+    ],
+)
+def test_separate_or_undecided_values_stay_apart(tmp_path, dart, cell, text):
+    (table,) = normalized(tmp_path, dart, xml_cells(cell))["blocks"]
+    assert grid(table) == [[text]]
+
+
+def test_number_split_across_nested_spans(tmp_path, dart):
+    data = (
+        "<DOCUMENT><BODY><P>금액은 4,96\n<SPAN></SPAN>\n<SPAN>\n<SPAN>0</SPAN></SPAN>원</P>"
+        "<P>4,96\n0</P></BODY></DOCUMENT>"
+    )
+    first, second = normalized(tmp_path, dart, data)["blocks"]
+    # Only the newline written before a SPAN is the format's own.
+    assert (first["text"], second["text"]) == ("금액은 4,960원", "4,96 0")
+
+
+def test_html_keeps_source_newlines(tmp_path, dart):
+    (paragraph,) = normalized(tmp_path, dart, filing("<p>4,96\n<span>0</span></p>"))["blocks"]
+    assert paragraph["text"] == "4,96 0"

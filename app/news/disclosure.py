@@ -15,6 +15,15 @@ HIDDEN = re.compile(r"(?:^|;)\s*display\s*:\s*none", re.I)
 UNSEEN = {"head", "script", "style", "title", "template", "noscript", "colgroup"}
 NUMBER = re.compile(r"(?<![0-9])[0-9]{14}(?![0-9])")
 MAX_GRID = 1_000_000
+# DART XML writes a newline before every <SPAN, so a number emphasized in part would read as "4,96 0".
+# The same markup also stands between two values on separate lines. The newline is held as NEWLINE,
+# which XML text cannot contain, and dropped only where commas show both sides are one number.
+NEWLINE = "\x00"
+RUN = re.compile(r"[0-9,.\x00]+")
+GROUPED = re.compile(r"[1-9][0-9]{0,2}(?:,[0-9]{3})+(?:\.[0-9]+)?")
+PLAIN = re.compile(r"(?:0|[1-9][0-9]{0,2}(?:,[0-9]{3})*|[1-9][0-9]*)(?:\.[0-9]+)?")
+# "(주6," starts a list of footnote numbers, not a number.
+FOOTNOTE = re.compile(r"(?:\(\s*주|[*※])[\s\x00]*$")
 # What each part of a table may hold. Anything else with text or a table in it has no row or column.
 HTML_PARTS = {
     "table": {"thead", "tbody", "tfoot", "tr", "caption"},
@@ -48,11 +57,37 @@ def hidden(node: Element) -> bool:
     return node.tag in UNSEEN or "hidden" in node.attrib or bool(HIDDEN.search(node.get("style", "")))
 
 
+def cut(left: str, right: str) -> bool:
+    """Whether commas show that one side of a break is only part of a number."""
+    if left.endswith(",") or right.startswith(","):
+        return True
+    return any("," in side and not PLAIN.fullmatch(side) for side in (left.strip("."), right.strip(",.")))
+
+
+def join_number(match: re.Match[str]) -> str:
+    """Drop the newlines inside one number. Join every break or none: part of a number reads as another."""
+    run = match[0]
+    pieces = [piece for piece in run.split(NEWLINE) if piece]
+    number = "".join(pieces)
+    if (
+        len(pieces) < 2  # also every run without a break
+        or not GROUPED.fullmatch(number.rstrip(",."))
+        or not all(map(cut, pieces, pieces[1:]))
+        or FOOTNOTE.search(match.string, max(0, match.start() - 8), match.start())
+    ):
+        return run
+    head = len(run) - len(run.lstrip(NEWLINE))
+    tail = len(run.rstrip(NEWLINE))
+    return run[:head] + number + run[tail:]
+
+
 def flatten(node: Element, html: bool, depth: int = 0) -> str:
     if depth > 100:
         raise NormalizationError("UNSUPPORTED_FORMAT")
     parts = [node.text or ""]
     for child in node:
+        if not html and child.tag == "SPAN" and parts[-1].endswith("\n"):
+            parts[-1] = parts[-1][:-1] + NEWLINE
         if not (html and hidden(child)):
             if child.tag == ("table" if html else "TABLE"):
                 parts.append(" ")  # a nested table becomes a block of its own
@@ -66,7 +101,7 @@ def flatten(node: Element, html: bool, depth: int = 0) -> str:
 
 
 def text(node: Element, html: bool = False) -> str:
-    return clean(flatten(node, html))
+    return clean(RUN.sub(join_number, flatten(node, html)).replace(NEWLINE, "\n"))
 
 
 def span(node: Element, key: str, html: bool) -> int:
