@@ -1,98 +1,135 @@
 {
   "code_exact": {
+    "listings": [
+      {"id": 101, "symbol": "000001", "name": "가상전자", "market": "KOSPI", "stockType": "COMMON"}
+    ],
+    "reviewed_aliases": [],
     "company_candidates": [{"name": "가상전자", "corp_code": "00000001", "stock_code": "000001", "block_index": 0}],
-    "query": "000001",
-    "http_status": 200,
-    "body": {
-      "data": [
-        {"id": 101, "symbol": "000001", "name": "가상전자", "market": "KOSPI", "stockType": "COMMON", "currency": "KRW", "sector": null, "etf": null}
-      ]
-    },
+    "on": "2026-12-30",
     "expected": {
       "retry": false,
       "matches": [{"candidate_index": 0, "status": "MATCHED", "stock_id": 101, "symbol": "000001", "market": "KOSPI"}]
     }
   },
+  "legal_name_differs": {
+    "listings": [
+      {"id": 101, "symbol": "000001", "name": "가상차", "market": "KOSPI", "stockType": "COMMON"}
+    ],
+    "reviewed_aliases": [],
+    "company_candidates": [{"name": "가상자동차", "corp_code": "00000001", "stock_code": "000001", "block_index": 0}],
+    "on": "2026-12-30",
+    "expected": {
+      "retry": false,
+      "matches": [{"candidate_index": 0, "status": "MATCHED", "stock_id": 101, "symbol": "000001", "market": "KOSPI"}]
+    }
+  },
+  "code_name_conflict": {
+    "listings": [
+      {"id": 101, "symbol": "000001", "name": "가상기계", "market": "KOSPI", "stockType": "COMMON"},
+      {"id": 104, "symbol": "000003", "name": "가상전자", "market": "KOSPI", "stockType": "COMMON"}
+    ],
+    "reviewed_aliases": [],
+    "company_candidates": [{"name": "가상전자", "corp_code": "00000001", "stock_code": "000001", "block_index": 0}],
+    "on": "2026-12-30",
+    "expected": {
+      "retry": false,
+      "matches": [{"candidate_index": 0, "status": "AMBIGUOUS", "stock_id": null, "symbol": null, "market": null}]
+    }
+  },
   "name_exact_with_partial": {
+    "listings": [
+      {"id": 101, "symbol": "000001", "name": "가상 전자", "market": "KOSPI", "stockType": "COMMON"},
+      {"id": 102, "symbol": "000005", "name": "가상전자우", "market": "KOSPI", "stockType": "PREFERRED"}
+    ],
+    "reviewed_aliases": [],
     "company_candidates": [{"name": "가상전자", "corp_code": null, "stock_code": null, "block_index": 0}],
-    "query": "가상전자",
-    "http_status": 200,
-    "body": {
-      "data": [
-        {"id": 101, "symbol": "000001", "name": "가상 전자", "market": "KOSPI", "stockType": "COMMON", "currency": "KRW", "sector": null, "etf": null},
-        {"id": 102, "symbol": "000005", "name": "가상전자우", "market": "KOSPI", "stockType": "PREFERRED", "currency": "KRW", "sector": null, "etf": null}
-      ]
-    },
+    "on": "2026-12-30",
+    "expected": {
+      "retry": false,
+      "matches": [{"candidate_index": 0, "status": "MATCHED", "stock_id": 101, "symbol": "000001", "market": "KOSPI"}]
+    }
+  },
+  "reviewed_alias": {
+    "listings": [
+      {"id": 101, "symbol": "000001", "name": "가상에너지솔루션", "market": "KOSPI", "stockType": "COMMON"}
+    ],
+    "reviewed_aliases": [
+      {"alias": "가상엔솔", "stock_id": 101, "kind": "ALIAS", "valid_from": "2026-01-01", "valid_until": null, "source": "synthetic-review", "reviewed": true}
+    ],
+    "company_candidates": [{"name": "가상엔솔", "corp_code": null, "stock_code": null, "block_index": 0}],
+    "on": "2026-12-30",
     "expected": {
       "retry": false,
       "matches": [{"candidate_index": 0, "status": "MATCHED", "stock_id": 101, "symbol": "000001", "market": "KOSPI"}]
     }
   },
   "multiple_exact": {
+    "listings": [
+      {"id": 101, "symbol": "000001", "name": "가상전자", "market": "KOSPI", "stockType": "COMMON"},
+      {"id": 103, "symbol": "000021", "name": "가상 전자", "market": "KOSDAQ", "stockType": "COMMON"}
+    ],
+    "reviewed_aliases": [],
     "company_candidates": [{"name": "가상전자", "corp_code": null, "stock_code": null, "block_index": 0}],
-    "query": "가상전자",
-    "http_status": 200,
-    "body": {
-      "data": [
-        {"id": 101, "symbol": "000001", "name": "가상전자", "market": "KOSPI", "stockType": "COMMON", "currency": "KRW", "sector": null, "etf": null},
-        {"id": 103, "symbol": "000021", "name": "가상 전자", "market": "KOSDAQ", "stockType": "COMMON", "currency": "KRW", "sector": null, "etf": null}
-      ]
-    },
+    "on": "2026-12-30",
     "expected": {
       "retry": false,
       "matches": [{"candidate_index": 0, "status": "AMBIGUOUS", "stock_id": null, "symbol": null, "market": null}]
     }
   },
-  "code_name_conflict": {
+  "published_before_first_seen": {
+    "listings": [
+      {"id": 101, "symbol": "000001", "name": "가상전자", "market": "KOSPI", "stockType": "COMMON"}
+    ],
+    "reviewed_aliases": [],
     "company_candidates": [{"name": "가상전자", "corp_code": "00000001", "stock_code": "000001", "block_index": 0}],
-    "query": "000001",
-    "http_status": 200,
-    "body": {
-      "data": [
-        {"id": 101, "symbol": "000001", "name": "가상기계", "market": "KOSPI", "stockType": "COMMON", "currency": "KRW", "sector": null, "etf": null}
-      ]
-    },
+    "on": "2026-12-29",
     "expected": {
       "retry": false,
       "matches": [{"candidate_index": 0, "status": "AMBIGUOUS", "stock_id": null, "symbol": null, "market": null}]
     }
   },
   "partial_only": {
+    "listings": [
+      {"id": 102, "symbol": "000005", "name": "가상전자우", "market": "KOSPI", "stockType": "PREFERRED"}
+    ],
+    "reviewed_aliases": [],
     "company_candidates": [{"name": "가상전자", "corp_code": null, "stock_code": null, "block_index": 0}],
-    "query": "가상전자",
-    "http_status": 200,
-    "body": {
-      "data": [
-        {"id": 102, "symbol": "000005", "name": "가상전자우", "market": "KOSPI", "stockType": "PREFERRED", "currency": "KRW", "sector": null, "etf": null}
-      ]
-    },
+    "on": "2026-12-30",
     "expected": {
       "retry": false,
       "matches": [{"candidate_index": 0, "status": "NOT_FOUND", "stock_id": null, "symbol": null, "market": null}]
     }
   },
-  "empty_result": {
+  "unknown_name": {
+    "listings": [
+      {"id": 105, "symbol": "000007", "name": "가상통신", "market": "KOSPI", "stockType": "COMMON"}
+    ],
+    "reviewed_aliases": [],
     "company_candidates": [{"name": "가상전자", "corp_code": null, "stock_code": null, "block_index": 0}],
-    "query": "가상전자",
-    "http_status": 200,
-    "body": {"data": []},
+    "on": "2026-12-30",
     "expected": {
       "retry": false,
       "matches": [{"candidate_index": 0, "status": "NOT_FOUND", "stock_id": null, "symbol": null, "market": null}]
     }
   },
   "no_candidates": {
+    "listings": null,
+    "reviewed_aliases": [],
     "company_candidates": [],
-    "query": null,
-    "http_status": null,
-    "body": null,
-    "expected": {"retry": false, "matches": []}
+    "on": "2026-12-30",
+    "expected": {
+      "retry": false,
+      "matches": []
+    }
   },
-  "service_unavailable": {
+  "dictionary_not_ready": {
+    "listings": null,
+    "reviewed_aliases": [],
     "company_candidates": [{"name": "가상전자", "corp_code": null, "stock_code": null, "block_index": 0}],
-    "query": "가상전자",
-    "http_status": 503,
-    "body": {"status": 503, "code": "SERVICE_UNAVAILABLE", "message": "종목 정보를 준비하고 있습니다."},
-    "expected": {"retry": true, "matches": []}
+    "on": "2026-12-30",
+    "expected": {
+      "retry": true,
+      "matches": []
+    }
   }
 }

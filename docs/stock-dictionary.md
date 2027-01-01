@@ -9,7 +9,7 @@
   직전 버전의 이름 이력           ─┘   └ 실패: active.json 그대로, last_refresh.json에 원인
 
 [조회] API를 부르지 않는다
-  store.open() ─ 버전 고정 ─ terms() / fold() / lookup(이름, on=날짜)
+  store.open() ─ 버전 고정 ─ terms() / fold() / lookup(이름, on=날짜) / lookup_symbol(코드, on=날짜)
 ```
 
 ## 실행
@@ -103,6 +103,12 @@ result = dictionary.lookup(block.text[start:end], on=business_date(published_at)
 
 `store.open()`은 같은 버전을 메모리에 두므로 문서마다 불러도 파일을 다시 읽지 않는다. 사전이 한 번도 만들어지지 않았으면 `NotReady`가 난다. 빈 결과로 처리하지 말고 재시도 대상으로 둔다.
 
+### 워커: 기업 후보 대조
+
+`app/document_worker/stocks.py`의 `StockLookup`이 사전으로 후보를 `MATCHED`·`AMBIGUOUS`·`NOT_FOUND`로 나눈다. 판정 기준은 [공통 계약](document-pipeline-v1/README.md)에 있다. 공시처럼 코드가 있으면 `lookup_symbol(code, on=날짜)`로 찾는다. 코드가 확정되는 기간은 그 종목의 정식명을 확인한 기간과 같다.
+
+- 갱신이 멈추면 새로 상장한 종목은 `NOT_FOUND`가 되고, 그 사이 사라진 종목은 계속 확정된다. 워커를 띄우기 전에 한 번 갱신하고 매일 갱신한다.
+
 ### #50: 결과 해석
 
 | `result.outcome` | 뜻 |
@@ -122,7 +128,7 @@ result = dictionary.lookup(block.text[start:end], on=business_date(published_at)
 | 사라진 종목의 별칭 | 마지막 확인한 날까지 별칭 규칙 | 그 뒤부터 없어진 것을 본 날 전 | 없어진 것을 본 날부터 |
 
 - 날짜는 사전이 **직접 본 날**이며 상장·개명 효력일이 아니다.
-- 처음 구축하기 전에 발행한 기사는 정식명도 `UNVERIFIED`다. 백필 기사 대부분이 여기에 해당하므로 #50은 API 대조 같은 다른 근거가 필요하다.
+- 처음 구축하기 전에 발행한 기사는 정식명도 `UNVERIFIED`다. 백필 기사 대부분이 여기에 해당하므로 #50에서 과거 문서를 확정하려면 다른 근거가 필요하다. 현재 목록만 주는 종목 검색 API는 그 근거가 되지 않는다.
 - 관측한 옛 이름과 같은 검수 `FORMER_NAME`이 있으면 검수 기록의 기간을 따른다.
 
 ### #51: 남길 값

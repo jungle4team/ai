@@ -2,7 +2,7 @@
 
 **STEP 0 · 2026-12-30**　수집 완료 → 원문 조회 → 정규화 → 종목 대조 → 정제본 저장 → 청킹·분석 작업 등록
 
-[샘플 4건과 장애 사례](examples.json) · [종목 검색 예시 8건](stock-lookup.examples.json) · [JSON Schema](schema.json) · [원공시 ZIP](dart/2026-12-28/20261228000001.zip) · [정정공시 ZIP](dart/2026-12-29/20261229000002.zip)
+[샘플 4건과 장애 사례](examples.json) · [종목 대조 예시 11건](stock-lookup.examples.json) · [JSON Schema](schema.json) · [원공시 ZIP](dart/2026-12-28/20261228000001.zip) · [정정공시 ZIP](dart/2026-12-29/20261229000002.zip)
 
 이 문서는 병렬 개발을 위한 **구현 기준**이다. Kafka 토픽은 기존 [infra 설정](https://github.com/jungle4team/infra/blob/main/kafka/topics.txt)을 따른다. 세션 B의 정제 함수와 세션 C의 Kafka 워커는 `ai` 레포에서 개발한다. C는 FastAPI와 독립된 Python 프로세스다. 백엔드는 기존 종목 검색 API를 제공한다. Kafka 이벤트와 정규화 입출력은 v1을 유지한다.
 
@@ -13,8 +13,8 @@
 | [infra #4](https://github.com/jungle4team/infra/issues/4) | 처리 경로 → Kafka 토픽 10개 | `kafka/topics.txt`를 2절과 대조하고 샘플 키와 이벤트로 송수신한다. |
 | [stock-news-crawler #1](https://github.com/jungle4team/stock-news-crawler/issues/1) | 원문 버전 → 조회용 원문, Outbox, `collected` | `request.input`을 원문 조회 기대값으로, `key`와 `collected`를 발행 기대값으로 쓴다. |
 | [ai #15](https://github.com/jungle4team/ai/issues/15) · [#16](https://github.com/jungle4team/ai/issues/16) | `request` → `response` 또는 `error` | `app/news`에서 뉴스와 공시를 분리한다. 공통 DTO는 한 곳에 정의한다. 공시 테스트는 이 폴더의 `dart/`를 읽는다. |
-| [ai #26](https://github.com/jungle4team/ai/issues/26) | `collected` → 원문 조회 → B 함수 호출 → 종목 대조 → 정제본과 `normalized` | `request.input`으로 뷰를 대체하고 B의 결과를 `response`와 비교한다. 종목 검색 대역을 연결하고 청킹·분석 그룹이 각각 한 번 처리하는지 검증한다. |
-| [backend 기존 종목 API](https://github.com/jungle4team/backend/blob/develop/docs/stocks.md) | `GET /api/stocks?query=...` → 활성 종목 목록 | [합성 응답](stock-lookup.examples.json)으로 C의 판정과 재시도를 검증한다. 백엔드에 새 워커·정제 테이블·API를 추가할 필요가 없다. |
+| [ai #26](https://github.com/jungle4team/ai/issues/26) | `collected` → 원문 조회 → B 함수 호출 → 종목 대조 → 정제본과 `normalized` | `request.input`으로 뷰를 대체하고 B의 결과를 `response`와 비교한다. 합성 종목 사전을 연결하고 청킹·분석 그룹이 각각 한 번 처리하는지 검증한다. |
+| [backend 기존 종목 API](https://github.com/jungle4team/backend/blob/develop/docs/stocks.md) | `GET /api/stocks` → 활성 종목 목록 | C의 [종목 사전](../stock-dictionary.md) 갱신이 읽는다. 문서를 처리할 때는 부르지 않는다. 백엔드에 새 워커·정제 테이블·API를 추가할 필요가 없다. |
 
 **예시를 쓰는 법**　[examples.json](examples.json)의 각 정상 사례는 한 문서의 전체 흐름이다. `key`는 Kafka 레코드의 키로 별도 전달한다. 정상 토픽의 값은 `collected` 또는 `normalized` 객체 한 건이다. 정제 함수의 입력과 반환값은 `request`와 `response`다. 호환용 HTTP 경로도 같은 객체를 본문으로 쓴다. 모든 사례는 합성 데이터다.
 
@@ -121,11 +121,11 @@ UTF-8 JSON, `snake_case`를 쓴다. v1에서는 모든 키를 명시한다. 값�
 
 AI 워커는 수집기 뷰에서 접두어가 제거된 경로를 받는다. 공시 정제 함수는 루트 안에서만 상대 경로를 해석하고, ZIP 바이트 수·SHA-256·CRC·접수번호 XML을 확인한다. 같은 접수번호의 새 파일은 `접수일/접수번호.sha256값.zip`도 허용한다. 절대 경로, 상위 경로 이동, 루트 밖으로 연결되는 경로는 거부한다. ZIP은 메모리에서 필요한 항목만 읽는다. 호환용 HTTP 경로로도 공시를 시험한다면 해당 서버에도 같은 파일을 읽기 전용으로 마운트한다.
 
-## 4. 정규화 함수와 종목 검색 계약
+## 4. 정규화 함수와 종목 대조 계약
 
 ### 정제 함수 · 세션 C → 세션 B
 
-AI 워커가 문서 한 버전으로 `app.news.schemas`의 요청 객체를 만들고 같은 프로세스에서 아래 함수를 직접 호출한다. B는 정제와 기업 후보 추출을 맡는다. Kafka 소비, 종목 API 조회, 저장과 재시도는 C가 맡는다.
+AI 워커가 문서 한 버전으로 `app.news.schemas`의 요청 객체를 만들고 같은 프로세스에서 아래 함수를 직접 호출한다. B는 정제와 기업 후보 추출을 맡는다. Kafka 소비, 종목 대조, 저장과 재시도는 C가 맡는다.
 
 | 문서 유형 | 호출할 함수 | 입력 → 출력 |
 | --- | --- | --- |
@@ -162,21 +162,23 @@ AI 워커가 문서 한 버전으로 `app.news.schemas`의 요청 객체를 만�
 
 **해시 계산**　광고·바이라인·저작권 안내를 제거하고 텍스트를 NFC로 통일한다. 문단·셀 내부의 연속 공백류는 공백 하나로 줄이고 양 끝을 자른다. 금액·단위·부호·날짜·부정 표현은 유지한다. 문단은 `text`를 쓴다. 표는 제목, 단위(null은 빈 문자열), 각 행을 LF로 잇는다. 행 안에서는 열을 탭으로 구분하고 병합된 나머지 칸은 빈 문자열로 둔다. 블록 사이는 LF 두 개로 이어 마지막에 구분자를 붙이지 않는다. 이 UTF-8 바이트의 SHA-256이 `body_hash`다. 동일 정제 버전의 본문 기반 연산만 재사용하며 출처, 근거 위치와 표 구조는 문서별로 유지한다.
 
-### 종목 대조 · AI 워커 → 기존 백엔드 API
+### 종목 대조 · AI 워커 → 종목 사전
 
-1. `company_candidates`가 비면 호출과 대조 행 저장을 생략한다. 각 후보의 `stock_code`가 있으면 앞자리 0을 살린 6자리 문자열로, 없으면 `name`으로 검색한다. DART의 8자리 `corp_code`는 기업 고유번호로 보존한다. 본문이나 ZIP은 보내지 않는다.
-2. 워커의 `BACKEND_BASE_URL`에 [기존 종목 검색 경로](https://github.com/jungle4team/backend/blob/develop/docs/stocks.md)를 붙인다. 예를 들어 `GET /api/stocks?query=000001`로 요청한다. 검색어는 1~100자이며 URL 인코딩한다. 활성 종목 마스터를 갖춘 백엔드를 사용한다. AI가 마스터를 복제하거나 백엔드 DB를 직접 조회하지 않는다.
-3. 성공 응답의 `data` 배열에는 부분 일치도 들어온다. 코드 검색은 `symbol`, 이름 검색은 공백과 영문 대소문자를 무시한 `name`을 정확히 비교한다. 첫 결과를 자동 채택하지 않는다. 기본 `limit=20`, `offset=0`이며 정확 일치 구간이 페이지 끝까지 이어지면 다음 페이지도 확인한다.
+1. `company_candidates`가 비면 사전을 열지 않고 대조 행 저장을 생략한다.
+2. 워커는 문서마다 [종목 사전](../stock-dictionary.md)의 활성 버전 하나를 열어 모든 후보를 대조한다. 문서를 처리하는 동안 백엔드를 부르지 않는다. 사전은 별도의 갱신 작업이 기존 [종목 검색 API](https://github.com/jungle4team/backend/blob/develop/docs/stocks.md)와 검수한 별칭으로 만든다. 백엔드 DB는 직접 조회하지 않는다.
+3. 기준일은 문서를 발행한 한국 날짜다. `published_at`이 null인 공시는 `receipt_date`를 쓴다. 처리한 날짜를 쓰지 않는다.
+4. `stock_code`가 있는 후보(공시)는 코드로 찾는다. `corp_name`은 법인명이라 종목명과 다를 수 있으므로(`현대자동차`와 `현대차`) 이름이 다르다는 이유만으로 보류하지 않는다. 그 이름이 다른 종목을 가리키면 보류한다. DART의 8자리 `corp_code`는 기업 고유번호로 보존한다.
+5. `stock_code`가 없으면 `name`을 정식명과 검수한 별칭에서 찾는다. 공백과 영문 대소문자를 무시하고 이름 전체가 같아야 한다.
 
 | 조건 | 저장할 상태 | 종목 식별자 |
 | --- | --- | --- |
-| 정확히 한 종목이 일치하고 코드와 이름이 상충하지 않음 | `MATCHED` | 응답의 `id` → `stock_id`, `symbol`, `market` |
-| 여러 종목이 정확히 일치하거나 코드와 이름이 충돌함. 과거 사명 등으로 해당 시점의 연결이 불확실한 경우도 포함 | `AMBIGUOUS` | 세 필드 모두 null |
-| HTTP 200에 `data: []` 또는 부분 일치만 있음 | `NOT_FOUND` | 세 필드 모두 null |
+| 기준일에 확인되는 종목이 하나 | `MATCHED` | 사전의 `stock_id`, `symbol`, `market` |
+| 후보가 둘 이상, 기준일의 근거가 부족, 코드의 종목과 이름이 가리키는 종목이 다름 | `AMBIGUOUS` | 세 필드 모두 null |
+| 해당하는 종목 없음. 이름의 일부만 같은 경우 포함 | `NOT_FOUND` | 세 필드 모두 null |
 
-현재 활성 종목 목록만으로 과거의 상장 상태를 단정하지 않는다. 미확정 후보도 원문·근거와 함께 남기고 정상 문서 처리를 계속한다. 통신 장애·오류 응답·잘못된 응답 형식은 빈 결과로 저장하지 않는다.
+사전은 목록을 직접 확인한 날부터 그 정식명과 코드를 인정하고, 검수한 별칭은 별칭에 적은 기간을 따른다. 확인한 날보다 앞서 발행한 문서를 정식명이나 코드로 찾으면 `AMBIGUOUS`이며 초기 백필 대부분이 여기에 해당한다. 미확정 후보도 원문·근거와 함께 남기고 정상 문서 처리를 계속한다.
 
-[종목 검색 테스트 8건](stock-lookup.examples.json)은 각 사례의 `company_candidates`에 대해 `query`로 조회하고 `http_status`와 `body`를 돌려주는 대역으로 쓴다. `query=null`은 호출 생략이다. `expected.retry`는 첫 시도 후 재시도 여부, `expected.matches`는 저장할 대조 행의 주요 필드다. 이 파일은 워커 테스트 전용이며 Kafka·정규화 v1 스키마의 대상에 포함되지 않는다.
+[종목 대조 예시 11건](stock-lookup.examples.json)은 각 사례의 `listings`와 `reviewed_aliases`로 2026-12-30에 처음 만든 사전에 `company_candidates`를 `on` 날짜로 대조한다. `listings=null`은 사전을 만들지 않은 상태다. `expected.retry`는 재시도 여부, `expected.matches`는 저장할 대조 행의 주요 필드다. 이 파일은 워커 테스트 전용이며 Kafka·정규화 v1 스키마의 대상에 포함되지 않는다.
 
 ## 5. PostgreSQL 저장과 재처리
 
@@ -193,7 +195,7 @@ AI 워커가 문서 한 버전으로 `app.news.schemas`의 요청 객체를 만�
 `source`, `document_id`, `document_type`, 두 모드는 text, `document_version`은 양의 integer다. 수집 이력과 발행 완료 시각은 null을 허용한다. `candidate_index`는 정제 결과의 `company_candidates` 배열에서 0부터 센 순번이다. 종목 식별자 세 필드는 `MATCHED`일 때만 채운다. `stock_id`에는 외부 DB를 향한 외래 키를 두지 않는다. `payload`는 실제 Kafka 값이다. 정규화 작업의 `processor_version`은 `normalizer_version`이다. 후속 작업은 정제 버전과 해당 처리기 버전을 함께 식별한다.
 
 1. **수집기**　원문 버전과 수집 Outbox를 함께 커밋한다. 동시 등록 충돌 시 먼저 등록한 이벤트 ID와 처리 경로를 보존한다. 전송 성공(`acks=all`) 뒤에만 발행 완료 시각을 채운다. 응답 유실 시 같은 이벤트를 다시 전송한다.
-2. **AI 워커**　자동 커밋을 끈다. 이미 완료된 키는 재호출·재등록을 생략한다. 원문 조회, B 함수 호출, 종목 API 조회는 모두 쓰기 트랜잭션 밖에서 한다. 이후 한 트랜잭션에서 완료 키를 선점하고 정제본 한 건, 후보별 대조 결과 0개 이상, 정규화 완료 Outbox 한 행을 함께 저장한다. 경합에서 진 경우 기존 결과를 재사용한다.
+2. **AI 워커**　자동 커밋을 끈다. 이미 완료된 키는 재호출·재등록을 생략한다. 원문 조회, B 함수 호출, 종목 대조는 모두 쓰기 트랜잭션 밖에서 한다. 이후 한 트랜잭션에서 완료 키를 선점하고 정제본 한 건, 후보별 대조 결과 0개 이상, 정규화 완료 Outbox 한 행을 함께 저장한다. 경합에서 진 경우 기존 결과를 재사용한다.
 3. **오프셋**　DB 커밋 뒤에만 그룹·파티션별로 연속 완료한 마지막 레코드의 다음 오프셋을 커밋한다. AI Outbox 발행기도 `acks=all` 확인 후 발행 완료를 기록한다. 두 후속 그룹은 각자의 완료 키와 오프셋을 관리한다. DB 중복 방지는 외부 호출 비용까지 한 번으로 보장하지 않는다.
 
 ### 초기 백필용 완료 키 · 세션 C → 세션 A
@@ -209,17 +211,16 @@ COPY (SELECT DISTINCT source, document_id, document_version
 
 | 상황 | 판정과 처리 |
 | --- | --- |
-| 정제 입력 검증 실패·`EMPTY_BODY`·`INVALID_ARCHIVE`·`UNSUPPORTED_FORMAT`·`INVALID_INPUT`(호환 HTTP 422), 종목 검색 400 | 재시도 불가. 정상 결과를 저장하지 않고 실패 토픽으로 격리한다. |
-| 정제 함수의 `TEMPORARY_UNAVAILABLE`, 종목 검색 429·5xx·타임아웃·연결 장애 | 재시도 가능. 첫 호출 뒤 1·2·4초 대기로 최대 3회 추가 시도하는 로컬 기준을 쓴다. 서버가 안내한 더 긴 대기는 존중한다. |
-| 종목 검색 성공 응답의 `data` 누락·형식 오류 | 잘못된 응답으로 격리한다. `NOT_FOUND`로 처리하지 않는다. |
+| 정제 입력 검증 실패·`EMPTY_BODY`·`INVALID_ARCHIVE`·`UNSUPPORTED_FORMAT`·`INVALID_INPUT`(호환 HTTP 422) | 재시도 불가. 정상 결과를 저장하지 않고 실패 토픽으로 격리한다. |
+| 정제 함수의 `TEMPORARY_UNAVAILABLE`, 종목 사전 미준비·손상 | 재시도 가능. 첫 시도 뒤 1·2·4초 대기로 최대 3회 추가 시도하는 로컬 기준을 쓴다. 사전을 열지 못한 것은 `NOT_FOUND`로 처리하지 않는다. |
 | 원문·파일 접근 지연 | 일시 불가로 재시도한다. 해시 불일치나 손상은 영구 오류로 구분한다. |
 
-AI 워커는 정제와 종목 대조의 영구 오류·재시도 소진 건을 `dlt.normalize.{mode}`에 기록한다. 종목 검색 429는 `RATE_LIMITED`, 일시 장애는 `TEMPORARY_UNAVAILABLE`로 변환한다. 실패 토픽 값은 [샘플의 `failure.dlt`](examples.json) 형식이다. `stage`, `original_topic`, `partition`, `offset`(10진 문자열), `attempts`(최초 포함), `failed_at`, `error`, `original_event`, `schema_version`을 남긴다. `error.request_id`는 실패한 입력 이벤트 ID다. 원래 이벤트 안의 두 모드와 키를 유지한다. 전송 성공 확인 전에는 원본 오프셋을 넘기지 않는다. 원인 수정 뒤 실패한 단계만 복구한다. 분석 실패를 공통 정규화 완료 토픽에 재발행하면 청킹까지 재실행될 수 있다.
+AI 워커는 정제와 종목 대조의 영구 오류·재시도 소진 건을 `dlt.normalize.{mode}`에 기록한다. 종목 사전을 열 수 없으면 `TEMPORARY_UNAVAILABLE`로 기록한다. 실패 토픽 값은 [샘플의 `failure.dlt`](examples.json) 형식이다. `stage`, `original_topic`, `partition`, `offset`(10진 문자열), `attempts`(최초 포함), `failed_at`, `error`, `original_event`, `schema_version`을 남긴다. `error.request_id`는 실패한 입력 이벤트 ID다. 원래 이벤트 안의 두 모드와 키를 유지한다. 전송 성공 확인 전에는 원본 오프셋을 넘기지 않는다. 원인 수정 뒤 실패한 단계만 복구한다. 분석 실패를 공통 정규화 완료 토픽에 재발행하면 청킹까지 재실행될 수 있다.
 
 ## 6. 병합 전 대조표
 
 - [ ] 네 사례 각각에서 원문 참조가 수집 이벤트 → 요청 → 응답 → 정규화 이벤트까지 같고, 두 이벤트의 모드가 일치한다.
-- [ ] FastAPI 서버 없이 B의 실제 함수를 호출한다. 종목 대조 8건의 호출 여부·검색어·판정·재시도를 확인한다. 후보별 대조 행이 중복되지 않고 종목 API 장애 때 정상 완료를 남기지 않는다.
+- [ ] FastAPI 서버 없이 B의 실제 함수를 호출한다. 종목 대조 11건의 판정·재시도를 확인한다. 후보별 대조 행이 중복되지 않고 종목 사전을 열 수 없을 때 정상 완료를 남기지 않는다.
 - [ ] C의 완료 키 CSV를 A의 등록기에 적용한다. 초기 백필과 신규 실시간 등록이 경합해도 원문 버전별 수집 Outbox는 한 행이다. 백필은 수집 이력이 실시간이거나 null이어도 실시간 알림을 보내지 않는다.
 - [ ] 같은 이벤트 10회 전달, DB 커밋 직전과 직후 강제 종료 후에도 정제본·완료 기록·정규화 Outbox가 버전별 한 건이다. 새 원문 버전은 별도로 처리한다.
 - [ ] 원공시와 정정공시에서 표의 부호·단위·행·열과 원문 근거를 찾는다. 합성 ZIP을 변조하거나 파일을 누락시켜 실패 경로도 확인한다.
