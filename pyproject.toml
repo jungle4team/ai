@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "요청을 해석해 도구를 고르는 AI 서버"
 requires-python = ">=3.12"
 dependencies = [
+    "confluent-kafka>=2.10,<3",
     "fastapi>=0.168.4",
     "httpx>=0.29.0",
     "langchain-core>=1.9.6",

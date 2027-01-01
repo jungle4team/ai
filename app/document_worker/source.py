@@ -1,7 +1,6 @@
 """Read one immutable crawler version and invoke the in-process normalizer."""
 
 import psycopg
-from pydantic import ValidationError
 
 from app.news.article import normalize_news
 from app.news.common import NormalizationError
@@ -41,7 +40,7 @@ def normalize(event: Collected, raw: dict) -> Result:
             result = normalize_news(NewsRequest.model_validate(request))
         else:
             result = normalize_dart(DartRequest.model_validate(request))
-    except ValidationError as exc:
+    except (ValueError, OverflowError) as exc:
         raise ProcessingError("INVALID_INPUT", "정규화 입력 또는 응답 형식 오류") from exc
     except NormalizationError as exc:
         raise ProcessingError(
