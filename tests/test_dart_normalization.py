@@ -1,105 +1,27 @@
-import json
 from copy import deepcopy
 from hashlib import sha256
-from pathlib import Path
-from uuid import UUID
-from zipfile import ZipFile
+from struct import pack_into
+from zipfile import ZIP_BZIP2, ZIP_DEFLATED, ZIP_LZMA, ZIP_STORED, ZipFile
+from zlib import crc32
 
 import pytest
-from fastapi.testclient import TestClient
 
-from app.main import app
-
-ROOT = Path(__file__).resolve().parents[1] / "docs/document-pipeline-v1"
-CASES = json.loads((ROOT / "examples.json").read_text(encoding="utf8"))
-URL = "/internal/v1/documents/normalize"
-client = TestClient(app)
+from app.news import archive
+from app.news.disclosure import normalize_dart
+from app.news.schemas import DartRequest
+from tests.document_samples import CASES, ROOT, send
 
 
-@pytest.fixture(autouse=True)
-def samples(monkeypatch):
+@pytest.mark.parametrize("key", ["dart_original", "dart_correction"])
+def test_dart_contract(key, monkeypatch):
     monkeypatch.setenv("DART_ARCHIVE_ROOT", str(ROOT / "dart"))
-
-
-def send(payload, status=200):
-    response = client.post(URL, json=payload)
-    assert response.status_code == status
-    result = response.json()
-    assert result["request_id"] == payload["request_id"]
-    if status != 200:
-        assert set(result) == {"request_id", "schema_version", "code", "message", "retryable"}
-        assert result["retryable"] == (status == 503)
-        assert "/" not in result["message"]
-    return result
-
-
-@pytest.mark.parametrize("key", ["news_live", "news_initial", "dart_original", "dart_correction"])
-def test_contract(key):
     case = CASES[key]
-    result = send(case["request"])
-    assert result == case["response"]
-    if key.startswith("dart"):
-        table = result["blocks"][1]
-        assert table["unit"] == "백만원"
-        assert table["cells"][-1]["text"] == ("-1,200" if key == "dart_original" else "-1,250")
-
-
-def news(content):
-    payload = deepcopy(CASES["news_live"]["request"])
-    payload["input"]["content"] = content
-    return payload
-
-
-def test_offsets_and_republication():
-    raw = "가상전자\t 12월 30일 <b>−3.2%</b> &amp; 1,250억 원"
-    content = (
-        f'<div class="ad">😀</div>\r\n<p>  {raw}  </p><p>김민수 기자는 “계약을 체결하지 않았다”고 했다.</p>'
-    )
-    payload = news(content)
-    first = send(payload)
-    assert send(payload) == first
-    one, two = first["blocks"]
-    assert one["text"] == "가상전자 12월 30일 −3.2% & 1,250억 원"
-    assert two["text"].startswith("김민수 기자는")
-    loc = one["locator"]
-    assert content[loc["start"] : loc["end"]] == raw
-    payload["raw_ref"].update(source="NAVER", document_id="888")
-    payload["input"].update(
-        content="<p>광고</p>" + content, publisher="다른신문", url="https://example.org/b"
-    )
-    second = send(payload)
-    assert first["body_hash"] == second["body_hash"]
-    assert first["raw_ref"] != second["raw_ref"]
-    assert second["blocks"][0]["locator"]["start"] == loc["start"] + len("<p>광고</p>")
-
-
-@pytest.mark.parametrize(("before", "after"), [("−", "+"), ("체결하지 않았다", "체결했다")])
-def test_material_change(before, after):
-    sample = CASES["news_live"]
-    assert (
-        send(news(sample["request"]["input"]["content"].replace(before, after)))["body_hash"]
-        != sample["response"]["body_hash"]
-    )
-
-
-def test_empty():
-    content = "<script>무시</script><p>광고</p>\n홍길동 기자 abc@example.org\nⓒ 신문\n  "
-    assert send(news(content), 422)["code"] == "EMPTY_BODY"
-
-
-@pytest.mark.parametrize(
-    "bad", [{"schema_version": True}, {"extra": 1}, {"input": {}}, {"normalizer_version": ""}]
-)
-def test_invalid(bad):
-    assert send(news("기사") | bad, 422)["code"] == "INVALID_INPUT"
-
-
-def test_invalid_json_and_isolation():
-    result = client.post(URL, content="{", headers={"content-type": "application/json"})
-    assert result.status_code == 422
-    assert UUID(result.json()["request_id"])
-    assert "detail" in client.post("/agent/requests", json={}).json()
-    assert "422" in app.openapi()["paths"][URL]["post"]["responses"]
+    result = normalize_dart(DartRequest.model_validate(case["request"]))
+    assert result.model_dump(mode="json") == case["response"]
+    assert send(case["request"]) == case["response"]
+    table = result.blocks[1]
+    assert table.unit == "백만원"
+    assert table.cells[-1].text == ("-1,200" if key == "dart_original" else "-1,250")
 
 
 @pytest.fixture
@@ -121,6 +43,52 @@ def write_zip(tmp_path, dart, body, *, name=None, prefix="", corrupt=False):
         path.write_bytes(path.read_bytes().replace(b"123", b"124"))
     archive.update(size_bytes=path.stat().st_size, sha256=sha256(path.read_bytes()).hexdigest())
     return path
+
+
+def write_member(tmp_path, dart, method, payload, mutate):
+    metadata = dart["input"]["archive"]
+    path = tmp_path / metadata["relative_path"]
+    path.parent.mkdir()
+    name = dart["raw_ref"]["document_id"] + ".XML"
+    with ZipFile(path, "w", compression=method) as out:
+        out.writestr(name, payload)
+    data = bytearray(path.read_bytes())
+    mutate(data, 30 + len(name))
+    path.write_bytes(data)
+    metadata.update(size_bytes=len(data), sha256=sha256(data).hexdigest())
+
+
+@pytest.mark.parametrize("method", [ZIP_STORED, ZIP_DEFLATED, ZIP_BZIP2, ZIP_LZMA])
+def test_false_member_size(tmp_path, dart, monkeypatch, method):
+    monkeypatch.setattr(archive, "MAX_BYTES", 4096)
+    xml = b"<DOCUMENT><BODY><P>123</P></BODY></DOCUMENT>"
+
+    def forge(data, offset):
+        central = data.rindex(b"PK\x01\x02")
+        pack_into("<I", data, central + 16, crc32(xml))
+        pack_into("<I", data, central + 24, len(xml))
+
+    padding = 100 if method == ZIP_STORED else 1024 * 1024
+    write_member(tmp_path, dart, method, xml + b" " * padding, forge)
+    assert send(dart, 422)["code"] in {"INVALID_ARCHIVE", "UNSUPPORTED_FORMAT"}
+
+
+def test_corrupt_lzma(tmp_path, dart):
+    def corrupt(data, offset):
+        data[offset + 9] ^= 255
+
+    write_member(tmp_path, dart, ZIP_LZMA, b"<DOCUMENT><BODY><P>123</P></BODY></DOCUMENT>", corrupt)
+    assert send(dart, 422)["code"] == "UNSUPPORTED_FORMAT"
+
+
+def test_root_file(tmp_path, dart, monkeypatch):
+    root = tmp_path / "root"
+    root.touch()
+    monkeypatch.setenv("DART_ARCHIVE_ROOT", str(root))
+    assert send(dart, 503)["code"] == "TEMPORARY_UNAVAILABLE"
+    monkeypatch.setenv("DART_ARCHIVE_ROOT", str(tmp_path))
+    (tmp_path / dart["input"]["receipt_date"]).touch()
+    assert send(dart, 422)["code"] == "INVALID_ARCHIVE"
 
 
 def test_merges(tmp_path, dart):
@@ -200,23 +168,6 @@ def test_escape(tmp_path, dart):
     for path in ("../a.zip", "/tmp/a.zip"):
         archive["relative_path"] = path
         assert send(dart, 422)["code"] == "INVALID_INPUT"
-
-
-def test_inline_credit_and_wrapped_html():
-    content = "<p>[예시일보 홍길동 기자] 기업은\n  +2% 상승했다. ⓒ 예시일보</p>"
-    (block,) = send(news(content))["blocks"]
-    assert block["text"] == "기업은 +2% 상승했다."
-    loc = block["locator"]
-    assert content[loc["start"] : loc["end"]] == "기업은\n  +2% 상승했다."
-
-
-def test_plain_article_without_companies():
-    payload = news("12월 30일 광고 매출은 감소하지 않았다.\n김민수 기자는 상황을 설명했다.")
-    payload["normalizer_version"] = "norm-1-test"
-    result = send(payload)
-    assert result["normalizer_version"] == payload["normalizer_version"]
-    assert result["company_candidates"] == []
-    assert len(result["blocks"]) == 2
 
 
 def test_unrelated_reference(tmp_path, dart):
