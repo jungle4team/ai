@@ -34,6 +34,12 @@ class DocumentRoute(APIRoute):
         handle = super().get_route_handler()
 
         async def validated(request: Request):
+            content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+            if not content_type or content_type == "application/json" or content_type.endswith("+json"):
+                try:
+                    await request.json()
+                except (ValueError, RecursionError):
+                    return failure(str(uuid4()), "INVALID_INPUT")
             try:
                 return await handle(request)
             except RequestValidationError as exc:

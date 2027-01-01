@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import psycopg
 import pytest
@@ -16,6 +17,8 @@ def test_sender_checks_actual_delivery_report(monkeypatch):
     class Producer:
         def __init__(self, config):
             assert config["acks"] == "all" and config["enable.idempotence"]
+            # 없는 토픽이 전송 시간 초과보다 먼저 판정돼야 원인이 구분된다.
+            assert config["topic.metadata.propagation.max.ms"] < config["message.timeout.ms"]
 
         def produce(self, topic, value, *, key, on_delivery):
             assert (topic, key, json.loads(value)) == ("topic", "key", {"data": "한글"})
@@ -27,6 +30,35 @@ def test_sender_checks_actual_delivery_report(monkeypatch):
     monkeypatch.setattr(publisher, "Producer", Producer)
     with pytest.raises(KafkaException):
         publisher.kafka_sender("broker")("topic", "key", {"data": "한글"})
+
+
+def test_relay_logs_why_publish_failed(monkeypatch, caplog):
+    class Connection:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+        def execute(self, *_):
+            return SimpleNamespace(fetchone=lambda: (True,))
+
+    class Stop(Exception):
+        pass
+
+    def fail(*_):
+        raise KafkaException(KafkaError(KafkaError.UNKNOWN_TOPIC_OR_PART))
+
+    def stop(_):
+        raise Stop
+
+    monkeypatch.setattr(publisher.psycopg, "connect", lambda *args, **kwargs: Connection())
+    monkeypatch.setattr(publisher, "publish_next", fail)
+    monkeypatch.setattr(publisher.time, "sleep", stop)
+    with pytest.raises(Stop):
+        publisher.relay("dsn", "backfill", None)
+    assert "publish_failed=1 retry_in=1 error=" in caplog.text
+    assert "UNKNOWN_TOPIC_OR_PART" in caplog.text
 
 
 def test_ack_loss_then_recovery(worker_dsn, monkeypatch):
