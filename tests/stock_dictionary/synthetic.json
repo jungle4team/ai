@@ -1,0 +1,36 @@
+{
+  "synthetic": true,
+  "observed_at": "2026-12-30T00:00:00Z",
+  "market_pages": [
+    {
+      "request": {"market": "KOSPI", "limit": 100, "offset": 0},
+      "response": {
+        "data": [
+          {"id": 102, "symbol": "000205", "name": "예시전자", "market": "KOSPI", "stockType": "COMMON", "currency": "KRW", "etf": null, "sector": null},
+          {"id": 101, "symbol": "0001A0", "name": "가상에너지솔루션", "market": "KOSPI", "stockType": "COMMON", "currency": "KRW", "etf": null, "sector": null}
+        ]
+      }
+    },
+    {
+      "request": {"market": "KOSDAQ", "limit": 100, "offset": 0},
+      "response": {
+        "data": [
+          {"id": 103, "symbol": "000903", "name": "모형모빌리티", "market": "KOSDAQ", "stockType": "COMMON", "currency": "KRW", "etf": null, "sector": null}
+        ]
+      }
+    }
+  ],
+  "reviewed_aliases": [
+    {"alias": "가상엔솔", "stock_id": 101, "kind": "ALIAS", "valid_from": "2026-01-01", "valid_until": null, "source": "synthetic-review", "reviewed": true},
+    {"alias": "별빛", "stock_id": 102, "kind": "ALIAS", "valid_from": "2026-01-01", "valid_until": null, "source": "synthetic-review", "reviewed": true},
+    {"alias": "별빛", "stock_id": 103, "kind": "ALIAS", "valid_from": "2026-01-01", "valid_until": null, "source": "synthetic-review", "reviewed": true},
+    {"alias": "가상운수", "stock_id": 103, "kind": "FORMER_NAME", "valid_from": "2023-01-01", "valid_until": "2025-01-01", "source": "synthetic-review", "reviewed": true}
+  ],
+  "lookup_cases": [
+    {"query": "가상에너지솔루션", "on_date": "2026-12-30", "expected_stock_ids": [101]},
+    {"query": "가상엔솔", "on_date": "2026-12-30", "expected_stock_ids": [101]},
+    {"query": "별빛", "on_date": "2026-12-30", "expected_stock_ids": [102, 103]},
+    {"query": "가상운수", "on_date": "2026-12-30", "expected_stock_ids": []},
+    {"query": "없는기업", "on_date": "2026-12-30", "expected_stock_ids": []}
+  ]
+}

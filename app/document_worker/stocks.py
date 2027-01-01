@@ -1,20 +1,16 @@
+"""기업 후보를 종목 사전의 종목에 연결한다. 문서를 처리하는 동안 백엔드를 부르지 않는다."""
+
 import logging
 from dataclasses import dataclass
-from datetime import UTC, datetime
-from email.utils import parsedate_to_datetime
-from threading import BoundedSemaphore, Lock
-from time import monotonic
+from datetime import date
 from typing import Literal
 
-import httpx
-from pydantic import BaseModel, ConfigDict, Field
-
-from app.news.schemas import Candidate, StockCode
+from app.news.schemas import Candidate
+from app.stock_dictionary import DictionaryError, DictionaryStore, StockDictionary
 
 from .events import ProcessingError
 
 logger = logging.getLogger(__name__)
-PAGE_SIZE = 20
 
 
 @dataclass(frozen=True)
@@ -26,109 +22,43 @@ class Match:
     market: str | None = None
 
 
-class Stock(BaseModel):
-    model_config = ConfigDict(strict=True, str_strip_whitespace=True)
-
-    id: int = Field(gt=0, lt=2**63)
-    symbol: StockCode
-    name: str = Field(min_length=1)
-    market: Literal["KOSPI", "KOSDAQ"]
-
-
-class SearchResponse(BaseModel):
-    data: list[Stock] = Field(max_length=PAGE_SIZE)
-
-
-def _name(value: str) -> str:
-    return "".join(value.split()).upper()
-
-
-def _retry_after(value: str | None) -> float:
-    if not value:
-        return 0
-    try:
-        if value.isdecimal():
-            return float(int(value))
-        return max(0, (parsedate_to_datetime(value) - datetime.now(UTC)).total_seconds())
-    except (TypeError, ValueError, OverflowError):
-        return 0
-
-
 class StockLookup:
-    """One HTTP client and concurrency budget shared by a worker's document threads."""
+    """워커에 하나. 문서 스레드들이 사전 저장소를 함께 쓴다."""
 
-    def __init__(self, client: httpx.Client, max_concurrent: int):
-        if max_concurrent < 1:
-            raise ValueError("max_concurrent must be positive")
-        self.client = client
-        self.slots = BoundedSemaphore(max_concurrent)
-        self._lock = Lock()
-        self._in_flight = 0
+    def __init__(self, store: DictionaryStore):
+        self.store = store
 
-    def match(self, candidates: list[Candidate], *, historical: bool = False) -> list[Match]:
-        return [self._match(index, candidate, historical) for index, candidate in enumerate(candidates)]
-
-    def _match(self, index: int, candidate: Candidate, historical: bool) -> Match:
-        code, name = candidate.stock_code, _name(candidate.name)
-        query = code or candidate.name
-        if not name or len(query) > 100 or "\x00" in query:
-            raise ProcessingError("INVALID_INPUT", "종목 검색어 형식이 잘못되었습니다.")
-
-        exact = None
-        page_ends = set()
-        while True:
-            rows = self._page(query, len(page_ends) * PAGE_SIZE)
-            for row in rows:
-                same_name = _name(row.name) == name
-                if code:
-                    same_code = row.symbol == code
-                    if same_code != same_name:
-                        return Match(index, "AMBIGUOUS")
-                if same_name:
-                    if exact is not None or historical:
-                        return Match(index, "AMBIGUOUS")
-                    exact = row
-            # The backend ranks exact symbol OR name matches before prefixes and substrings.
-            if len(rows) < PAGE_SIZE or _name(query) not in (rows[-1].symbol, _name(rows[-1].name)):
-                break
-            if rows[-1].id in page_ends:
-                raise ProcessingError("INVALID_STOCK_RESPONSE", "종목 검색 페이지가 반복되었습니다.")
-            page_ends.add(rows[-1].id)
-
-        if exact is None:
-            return Match(index, "NOT_FOUND")
-        return Match(index, "MATCHED", exact.id, exact.symbol, exact.market)
-
-    def _page(self, query: str, offset: int) -> list[Stock]:
-        params = {"query": query, "limit": PAGE_SIZE, "offset": offset}
-        with self.slots:
-            with self._lock:
-                self._in_flight += 1
-                logger.info("stock_api_in_flight=%d", self._in_flight)
-            start = monotonic()
-            try:
-                response = self.client.get("/api/stocks", params=params)
-            except httpx.HTTPError as exc:
-                raise ProcessingError(
-                    "TEMPORARY_UNAVAILABLE", "종목 검색 서버에 연결할 수 없습니다.", retryable=True
-                ) from exc
-            finally:
-                latency = (monotonic() - start) * 1000
-                with self._lock:
-                    self._in_flight -= 1
-                    logger.info("stock_api_in_flight=%d stock_api_latency_ms=%.1f", self._in_flight, latency)
-
-        status = response.status_code
-        if status == 429 or 500 <= status < 600:
-            raise ProcessingError(
-                "RATE_LIMITED" if status == 429 else "TEMPORARY_UNAVAILABLE",
-                f"종목 검색 일시 장애 (HTTP {status})",
-                retryable=True,
-                retry_after=_retry_after(response.headers.get("Retry-After")),
-            )
-        if status != 200:
-            raise ProcessingError("STOCK_SEARCH_FAILED", f"종목 검색 요청 실패 (HTTP {status})")
+    def match(self, candidates: list[Candidate], *, on: date) -> list[Match]:
+        """on은 문서를 발행한 한국 날짜다. 처리한 날짜가 아니다."""
+        if not candidates:
+            return []
         try:
-            return SearchResponse.model_validate(response.json()).data
-        except ValueError as exc:
-            raise ProcessingError("INVALID_STOCK_RESPONSE", "종목 검색 응답 형식이 잘못되었습니다.") from exc
+            dictionary = self.store.open()  # 문서 하나는 한 버전만 본다
+        except DictionaryError as exc:
+            # 사전을 못 여는 것은 '종목 없음'이 아니다. 저장하지 않고 다시 시도한다.
+            logger.warning("stock_dictionary_unavailable code=%s", exc.code)
+            raise ProcessingError(
+                "TEMPORARY_UNAVAILABLE", "종목 사전을 열 수 없습니다.", retryable=True
+            ) from exc
+        logger.info("stock_dictionary_version=%s", dictionary.version)
+        return [_match(dictionary, index, candidate, on) for index, candidate in enumerate(candidates)]
+
+
+def _match(dictionary: StockDictionary, index: int, candidate: Candidate, on: date) -> Match:
+    if candidate.stock_code:
+        found = dictionary.lookup_symbol(candidate.stock_code, on=on)
+    else:
+        found = dictionary.lookup(candidate.name, on=on)
+    if found.outcome == "EMPTY":
+        return Match(index, "NOT_FOUND")
+    if found.outcome != "SINGLE":
+        return Match(index, "AMBIGUOUS")
+    stock = found.candidates[0]
+    if candidate.stock_code:
+        # 공시의 이름은 법인명이라 종목명과 다를 수 있다. 다른 종목을 가리킬 때만 보류한다.
+        named = dictionary.lookup(candidate.name, on=on)
+        # 확인된 이름이 있으면 그것과만 비교한다. 섞으면 시점 미확인 별칭이 확인된 충돌을 지운다.
+        named_ids = {other.stock_id for other in (named.candidates or named.unverified)}
+        if named_ids and stock.stock_id not in named_ids:
+            return Match(index, "AMBIGUOUS")
+    return Match(index, "MATCHED", stock.stock_id, stock.symbol, stock.market)
