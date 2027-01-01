@@ -8,7 +8,7 @@
 
 | 변수 | 용도 |
 | --- | --- |
-| `AI_DATABASE_URL` | AI 정제 PostgreSQL. 최초 마이그레이션은 DDL 권한이 있는 계정, 운영은 지정한 테이블에만 필요한 권한을 가진 계정으로 실행 |
+| `AI_DATABASE_URL` | AI 정제 PostgreSQL. 백엔드와 같은 `stock` DB의 `ai` 스키마를 쓰며 워커가 접속에 `search_path=ai`를 붙인다. 최초 마이그레이션은 DB의 CREATE 권한과 DDL 권한이 있는 계정, 운영은 `ai` 스키마의 USAGE와 지정한 테이블 권한만 가진 계정으로 실행 |
 | `CRAWLER_DATABASE_URL` | 수집기 PostgreSQL 전용 읽기 연결. `pipeline`의 USAGE, `pipeline.document_versions`의 SELECT만 부여 |
 | `DART_ARCHIVE_ROOT` | 수집기 `data/dart/`의 읽기 전용 마운트 경로. 합성 시험은 `$PWD/docs/document-pipeline-v1/dart` |
 | `STOCK_DICTIONARY_DIR` | [종목 사전](stock-dictionary.md) 저장 폴더. 저장소 밖의 폴더를 쓴다. 워커는 읽기만 한다 |
@@ -17,6 +17,10 @@
 ```sh
 uv run python -m app.document_worker migrate
 ```
+
+`migrate`는 `ai` 스키마와 네 테이블을 만든다. 백엔드 Flyway는 이력 테이블 없이 비어 있지 않은 `public`을 거절하므로 `public`에는 아무것도 만들지 않는다. 스키마를 지정하지 않던 때에 `public`에 만든 테이블은 자료째 `ai`로 옮긴다. 옮기기 전에 이전 버전의 워커와 발행기를 멈춘다. 양쪽에 같은 테이블이 있으면 실패하고 아무것도 바꾸지 않는다.
+
+정제 DB를 읽는 다른 도구는 테이블에 `ai.`를 붙이거나 접속 문자열에 `options='-c search_path=ai'`를 준다.
 
 워커는 종목 사전을 만들지 않는다. 시작하기 전에 [종목 사전](stock-dictionary.md)을 만들고 `status`가 `"ready": true`인지 확인한다. 사전 없이 시작하면 기업 후보가 있는 문서가 재시도 뒤 실패 토픽으로 간다. 사전 명령은 `.env`를 읽지 않으므로 같은 폴더를 `--store`로 지정한다.
 

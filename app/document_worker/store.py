@@ -4,10 +4,17 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 import psycopg
+from psycopg.conninfo import conninfo_to_dict, make_conninfo
 from psycopg.types.json import Jsonb
 
 from .events import NORMALIZER_VERSION, Collected, Result, normalized_event
 from .stocks import Match
+
+
+def ai_dsn(dsn: str) -> str:
+    """정제 DB 접속은 ai 스키마만 본다. 접속 문자열에 있던 다른 옵션은 남긴다."""
+    options = conninfo_to_dict(dsn).get("options", "")
+    return make_conninfo(dsn, options=f"{options} -c search_path=ai".strip())
 
 
 class Store:

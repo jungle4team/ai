@@ -182,7 +182,7 @@ AI 워커가 문서 한 버전으로 `app.news.schemas`의 요청 객체를 만�
 
 ## 5. PostgreSQL 저장과 재처리
 
-아래는 논리 스키마다. 수집기는 원문과 수집 Outbox를 관리한다. 세션 C는 AI 레포에서 정제 DB 네 테이블의 마이그레이션과 쓰기를 맡는다. Spring의 마이그레이션과 분리한다. `raw_ref`의 네 필드는 DB에서 같은 이름의 개별 컬럼으로 저장한다. 두 모드는 모든 고유 키에서 제외한다.
+아래는 논리 스키마다. 수집기는 원문과 수집 Outbox를 관리한다. 세션 C는 AI 레포에서 정제 DB 네 테이블의 마이그레이션과 쓰기를 맡는다. Spring의 마이그레이션과 분리한다. 정제 DB 네 테이블은 백엔드와 같은 `stock` DB의 `ai` 스키마에 두고, 백엔드의 `public` 테이블과는 외래 키나 JOIN으로 묶지 않는다. `raw_ref`의 네 필드는 DB에서 같은 이름의 개별 컬럼으로 저장한다. 두 모드는 모든 고유 키에서 제외한다.
 
 | 소유자 · 테이블 | 주요 컬럼 | 고유성 |
 | --- | --- | --- |
@@ -204,7 +204,7 @@ C가 정제 DB에서 완료된 원문 버전 전체를 UTF-8 CSV로 내보낸다
 
 ```sql
 COPY (SELECT DISTINCT source, document_id, document_version
-      FROM normalized_documents) TO STDOUT WITH (FORMAT csv, HEADER true, ENCODING 'UTF8');
+      FROM ai.normalized_documents) TO STDOUT WITH (FORMAT csv, HEADER true, ENCODING 'UTF8');
 ```
 
 ### 실패 처리

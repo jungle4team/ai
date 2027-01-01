@@ -12,7 +12,7 @@ from .consumer import consume
 from .processor import Processor
 from .publisher import kafka_sender, relay
 from .stocks import StockLookup
-from .store import Store, export_keys
+from .store import Store, ai_dsn, export_keys
 
 
 def required(name: str) -> str:
@@ -39,7 +39,7 @@ def main():
         worker.add_argument("mode", choices=("realtime", "backfill"))
         worker.add_argument("--workers", type=int, choices=range(1, 4), default=3)
     args = parser.parse_args()
-    dsn = required("AI_DATABASE_URL")
+    dsn = ai_dsn(required("AI_DATABASE_URL"))
     if args.command == "migrate":
         sql = Path(__file__).with_name("001_documents.sql").read_text(encoding="utf-8")
         with psycopg.connect(dsn, connect_timeout=5) as conn:

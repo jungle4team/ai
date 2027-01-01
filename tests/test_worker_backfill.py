@@ -16,7 +16,7 @@ from app.document_worker.store import Store, export_keys
 
 
 @pytest.mark.skipif(not os.getenv("TEST_CRAWLER_ROOT"), reason="needs crawler initial-backfill checkout")
-def test_initial_backfill(worker_dsn, tmp_path, monkeypatch):
+def test_initial_backfill(worker_dsn, document_db, tmp_path, monkeypatch):
     root = Path(os.environ["TEST_CRAWLER_ROOT"]).resolve()
     monkeypatch.syspath_prepend(str(root))
     monkeypatch.setattr("sys.dont_write_bytecode", True)
@@ -24,7 +24,8 @@ def test_initial_backfill(worker_dsn, tmp_path, monkeypatch):
 
     with psycopg.connect(worker_dsn, autocommit=True) as admin:
         admin.execute("CREATE DATABASE crawler_test")
-    dsn = make_conninfo(worker_dsn, dbname="crawler_test")
+    # 수집기 접속은 AI의 search_path를 물려받지 않는다.
+    dsn = make_conninfo(document_db, dbname="crawler_test")
     cases = json.loads(Path("docs/document-pipeline-v1/examples.json").read_text(encoding="utf-8"))
     with psycopg.connect(dsn, autocommit=True) as reader, psycopg.connect(dsn, autocommit=True) as writer:
         for file in ("schema.sql", "history.sql", "disclosure/schema.sql", "disclosure/documents.sql"):

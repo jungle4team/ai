@@ -10,6 +10,8 @@ import psycopg
 import pytest
 from psycopg.conninfo import make_conninfo
 
+from app.document_worker.store import ai_dsn
+
 
 @pytest.fixture(scope="session")
 def document_cluster():
@@ -46,4 +48,4 @@ def worker_dsn(document_db):
     migration = Path("app/document_worker/001_documents.sql").read_text(encoding="utf-8")
     with psycopg.connect(document_db) as conn:
         conn.execute(migration)
-    return document_db
+    return ai_dsn(document_db)
