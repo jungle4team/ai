@@ -1,38 +1,97 @@
-"""로컬 Vite를 통해 세션을 열고, 오디오 대신 전사·위임 이벤트만 받는다."""
+"""음성 세션 요청과 전사·위임 WebSocket에 같은 접근 정책을 적용한다."""
 
 import asyncio
 import re
+from secrets import compare_digest
+from typing import Annotated, Never
 from uuid import uuid4
 
 import httpx
-from fastapi import APIRouter, Request, WebSocket, WebSocketDisconnect
+from fastapi import (
+    APIRouter,
+    Depends,
+    HTTPException,
+    Request,
+    WebSocket,
+    WebSocketDisconnect,
+    WebSocketException,
+)
 from fastapi.responses import JSONResponse
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from starlette.requests import HTTPConnection
 
 from app.speech import session
 from app.speech.commands import process_command
 from app.speech.stt import LiveEvent, Turns, backchannel
 
-router = APIRouter(prefix="/__jay/voice", tags=["speech"])
+bearer = HTTPBearer(scheme_name="VoiceBackendToken", auto_error=False)
 
 
-def local(connection: Request | WebSocket) -> bool:
-    host = connection.headers.get("host", "")
-    return bool(re.fullmatch(r"(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?", host))
+async def require_voice_access(
+    connection: HTTPConnection,
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
+) -> None:
+    def reject(status: int) -> Never:
+        if isinstance(connection, WebSocket):
+            raise WebSocketException(code=1008)
+        headers = {"Cache-Control": "no-store"}
+        if status == 401:
+            headers["WWW-Authenticate"] = "Bearer"
+        raise HTTPException(status_code=status, headers=headers)
+
+    settings = session.VoiceSettings()
+    headers = connection.headers
+    host = headers.get("host")
+    origin = headers.get("origin")
+    if not host or len(headers.getlist("host")) != 1 or len(headers.getlist("origin")) > 1:
+        reject(403)
+    # 브라우저가 GET에 Origin을 생략할 수 있다. POST와 WebSocket에는 반드시 필요하다.
+    is_get = isinstance(connection, Request) and connection.method == "GET"
+    if origin == "" or (origin is None and not is_get):
+        reject(403)
+    if settings.voice_access_mode == "local":
+        if not re.fullmatch(r"(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?", host):
+            reject(403)
+        if origin is not None and origin != "http://" + host:
+            reject(403)
+        return
+
+    if host not in settings.voice_allowed_hosts:
+        reject(403)
+    if origin is not None and origin not in settings.voice_allowed_origins:
+        reject(403)
+    token = settings.voice_backend_token
+    if not token or not token.get_secret_value().strip():
+        reject(503)
+    if not credentials or len(headers.getlist("authorization")) != 1:
+        reject(401)
+    if not compare_digest(credentials.credentials.encode(), token.get_secret_value().encode()):
+        reject(401)
+
+
+router = APIRouter(
+    prefix="/__jay/voice",
+    tags=["speech"],
+    dependencies=[Depends(require_voice_access)],
+    responses={
+        401: {"description": "백엔드 Bearer 토큰 누락 또는 불일치"},
+        403: {"description": "허용되지 않은 Host, Origin 또는 음성 요청 헤더"},
+        503: {"description": "음성 서비스 인증 설정 누락"},
+    },
+)
 
 
 def reply(status: int, **data):
     return JSONResponse(data, status_code=status, headers={"Cache-Control": "no-store"})
 
 
-@router.api_route("", methods=["GET", "POST"])
+@router.get("")
+@router.post("")
 async def voice(request: Request):
     headers = request.headers
-    if not local(request) or headers.get("x-jay-voice") != "1":
+    if headers.get("x-jay-voice") != "1":
         return reply(403)
-    if request.method == "POST" and (
-        headers.get("origin") != "http://" + headers["host"]
-        or headers.get("content-type") != "application/sdp"
-    ):
+    if request.method == "POST" and headers.get("content-type") != "application/sdp":
         return reply(403)
     key = session.api_key()
     if not key:
@@ -67,9 +126,6 @@ async def voice(request: Request):
 
 @router.websocket("/events")
 async def events(ws: WebSocket):
-    if not local(ws) or ws.headers.get("origin") != "http://" + ws.headers["host"]:
-        await ws.close(code=1008)
-        return
     await ws.accept()
     turns = Turns()
     clock = asyncio.get_running_loop().time

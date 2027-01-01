@@ -196,9 +196,15 @@ FastAPI의 내부 계약은 로컬 [FastAPI 문서](http://localhost:8000/docs)�
 
 ### GPT-Live 음성 차트와 지정가 주문 검토
 
-AI 저장소의 .env에 OPENAI_API_KEY와 MAX_SESSION_SECONDS(기본 120, 범위 15~120)를 설정하고
-그 폴더에서 `docker compose up --build`를 실행한다. 프론트에서는 npm run dev를 실행한다.
-시연은 로컬 전용이며 외부에 포트를 공개하지 않는다. 실제 연결 시 OpenAI 비용이 발생할 수 있다.
+로컬 Vite에서 직접 연결할 때는 AI 저장소의 `.env`에 `VOICE_ACCESS_MODE=local`과 `OPENAI_API_KEY`를 설정한다.
+`MAX_SESSION_SECONDS`의 기본값은 120초이며 15~120초로 제한한다. AI 폴더에서 `docker compose up --build`를,
+프론트에서는 `npm run dev`를 실행한다. 로컬 포트를 외부에 공개하지 않는다. 실제 연결 시 OpenAI 비용이 발생할 수 있다.
+
+배포 시 기본값인 `VOICE_ACCESS_MODE=backend`를 사용한다. [환경변수 예시](.env.example)의
+`VOICE_ALLOWED_HOSTS`에는 백엔드가 보낸 실제 Host(포트 포함), `VOICE_ALLOWED_ORIGINS`에는
+`https://just-say.me`를 각각 JSON 배열로 지정한다. `VOICE_BACKEND_TOKEN`은 두 서버에만 같은 값으로 주입한다.
+백엔드는 GET·POST와 WebSocket 연결 요청에 `Authorization: Bearer <토큰>`을 추가하고 원래 Origin을 전달한다.
+GET만 Origin 생략이 가능하다. HTTP에는 기존 `X-Jay-Voice: 1`, POST에는 `Content-Type: application/sdp`도 필요하다.
 
 - Vite가 /__jay/voice 경로를 FastAPI로 중계한다. GET은 설정을 확인하고 POST는 SDP를 교환한다.
 - 브라우저와 GPT-Live가 WebRTC로 음성을 직접 주고받는다. AI 서버는 오디오를 받지 않는다.

@@ -1,17 +1,129 @@
 import httpx
 import pytest
+from fastapi import WebSocketDisconnect
 from fastapi.testclient import TestClient
 
 from app.main import app
+from app.speech import session
 from app.speech.stt import LISTENING, LiveEvent, Turns, normalize
 
 URL = "/__jay/voice"
 HEADERS = {"origin": "http://localhost:5173", "x-jay-voice": "1", "content-type": "application/sdp"}
+BACKEND_HEADERS = {
+    **HEADERS,
+    "origin": "https://just-say.me",
+    "authorization": "Bearer test-backend",
+}
+BACKEND_WS = "ws://ai:8000" + URL + "/events"
 JOB = {
     "type": "session.delegation.created",
     "delegation": {"target": "client", "id": "one"},
     "offset_ms": 1300,
 }
+
+
+@pytest.fixture(autouse=True)
+def local_voice(monkeypatch):
+    monkeypatch.setenv("VOICE_ACCESS_MODE", "local")
+
+
+@pytest.fixture
+def backend(monkeypatch, tmp_path):
+    from unittest.mock import AsyncMock
+
+    monkeypatch.chdir(tmp_path)  # 개발자 .env와 분리해 배포 기본값을 확인한다.
+    monkeypatch.delenv("VOICE_ACCESS_MODE")
+    monkeypatch.setenv("VOICE_ALLOWED_HOSTS", '["ai:8000", "ai.default.svc.cluster.local:8000"]')
+    monkeypatch.setenv("VOICE_ALLOWED_ORIGINS", '["https://just-say.me"]')
+    monkeypatch.setenv("VOICE_BACKEND_TOKEN", "test-backend")
+    monkeypatch.setenv("OPENAI_API_KEY", "test-live")
+    monkeypatch.setattr(session, "create_session", AsyncMock(return_value="v=0 answer"))
+    with TestClient(app, base_url="http://ai:8000") as client:
+        yield client
+
+
+def test_backend_access(backend):
+    headers = BACKEND_HEADERS.copy()
+    del headers["origin"]
+    assert backend.get(URL, headers=headers).status_code == 200
+    headers = {**BACKEND_HEADERS, "host": "ai.default.svc.cluster.local:8000"}
+    response = backend.post(URL, headers=headers, content="v=0 m=audio 1")
+    assert response.json()["sdp"] == "v=0 answer"
+    session.create_session.assert_awaited_once_with("v=0 m=audio 1", "test-live")
+    with backend.websocket_connect(BACKEND_WS, headers=BACKEND_HEADERS) as ws:
+        ws.send_json(delta("삼전", 1000))
+        assert ws.receive_json() == {"type": "caption", "text": "삼전"}
+    assert backend.get("/health").status_code == 200
+
+
+def test_voice_auth_schema():
+    paths = app.openapi()["paths"]
+    for method in ("get", "post"):
+        operation = paths[URL][method]
+        assert operation["security"] == [{"VoiceBackendToken": []}]
+        assert {"401", "403", "503"} <= operation["responses"].keys()
+    assert "security" not in paths["/health"]["get"]
+    assert "security" not in paths["/agent/requests"]["post"]
+
+
+def assert_access_denied(client, headers, status):
+    response = client.post(URL, headers=headers, content="v=0 m=audio 1")
+    assert response.status_code == status
+    if status == 401:
+        assert response.headers["www-authenticate"] == "Bearer"
+    session.create_session.assert_not_awaited()
+    with pytest.raises(WebSocketDisconnect) as denied, client.websocket_connect(BACKEND_WS, headers=headers):
+        pytest.fail("인증 실패 시 WebSocket이 열리면 안 된다.")
+    assert denied.value.code == 1008
+
+
+@pytest.mark.parametrize(
+    ("name", "value", "status"),
+    [
+        ("host", "ai:9000", 403),
+        ("host", "localhost:5173", 403),
+        ("origin", "http://just-say.me", 403),
+        ("origin", "https://just-say.me.example.com", 403),
+        ("origin", None, 403),
+        ("authorization", None, 401),
+        ("authorization", "Basic test-backend", 401),
+        ("authorization", "Bearer wrong", 401),
+        ("authorization", "Bearer", 401),
+    ],
+)
+def test_backend_rejects_invalid_headers(backend, name, value, status):
+    headers = BACKEND_HEADERS.copy()
+    if value is None:
+        del headers[name]
+    else:
+        headers[name] = value
+    if "origin" in headers:
+        assert backend.get(URL, headers=headers).status_code == status
+    assert_access_denied(backend, headers, status)
+
+
+@pytest.mark.parametrize("name", ["host", "origin", "authorization"])
+def test_backend_rejects_duplicate_headers(backend, name):
+    headers = {**BACKEND_HEADERS, "host": "ai:8000"}
+    duplicate = backend.headers.copy()
+    duplicate.update([*headers.items(), (name, "other")])
+    assert_access_denied(backend, duplicate, 401 if name == "authorization" else 403)
+
+
+@pytest.mark.parametrize("token", [None, "", "   "])
+def test_backend_requires_configured_token(backend, monkeypatch, token):
+    if token is None:
+        monkeypatch.delenv("VOICE_BACKEND_TOKEN")
+    else:
+        monkeypatch.setenv("VOICE_BACKEND_TOKEN", token)
+    assert_access_denied(backend, BACKEND_HEADERS, 503)
+    assert backend.get("http://localhost:5173" + URL, headers=HEADERS).status_code == 403
+
+
+@pytest.mark.parametrize("setting", ["VOICE_ALLOWED_HOSTS", "VOICE_ALLOWED_ORIGINS"])
+def test_backend_requires_allowlists(backend, monkeypatch, setting):
+    monkeypatch.delenv(setting)
+    assert_access_denied(backend, BACKEND_HEADERS, 403)
 
 
 def delta(text, end):
