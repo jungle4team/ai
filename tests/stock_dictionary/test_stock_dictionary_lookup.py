@@ -209,3 +209,22 @@ def test_same_input_gives_same_version_regardless_of_order(harness, tmp_path):
     assert harness.refresh().dictionary_version == first
     document = json.loads((harness.store.root / "versions" / f"{first}.json").read_text(encoding="utf-8"))
     assert document["observed_at"] == "2026-12-30T00:00:00Z"
+
+
+def test_symbol_lookup_follows_the_dates_the_stock_was_seen(harness):
+    harness.refresh()
+    dictionary = harness.store.open()
+    (found,) = dictionary.lookup_symbol("0001A0", on=ON).candidates
+    assert (found.stock_id, found.canonical_name) == (101, "가상에너지솔루션")
+    assert dictionary.lookup_symbol("999999", on=ON).outcome == "EMPTY"
+    # 첫 관측 전에는 코드만으로도 확정하지 않는다.
+    assert dictionary.lookup_symbol("0001A0", on=date(2026, 12, 29)).outcome == "UNVERIFIED"
+
+
+def test_symbol_lookup_keeps_the_id_across_a_rename(harness):
+    harness.refresh()
+    next(s for s in harness.backend.stocks if s["id"] == 101)["name"] = "가상에너지"
+    harness.refresh("2026-12-31T00:00:00Z")
+    dictionary = harness.store.open()
+    for day in (date(2026, 12, 30), date(2026, 12, 31)):
+        assert ids(dictionary.lookup_symbol("0001A0", on=day).candidates) == [101]
