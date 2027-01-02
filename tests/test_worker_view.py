@@ -102,6 +102,19 @@ def test_same_id_from_another_source_is_another_document(worker_dsn):
     assert rows == [("NAVER", "101", 1), ("PUBLISHER", "101", 2)]
 
 
+def test_other_documents_and_old_versions_stay_apart(worker_dsn):
+    store = Store(worker_dsn)
+    assert store.save(*news(1), MATCHES)
+    assert store.save(*news(2), [Match(0, "NOT_FOUND")])  # 새 버전에서는 종목이 빠졌다.
+    event, raw, _ = news()
+    event.raw_ref.document_id = "102"
+    event.event_id = str(uuid4())
+    samsung = [Match(0, "MATCHED", 102, "005930", "KOSPI")]
+    assert store.save(event, raw, normalize(event, raw), samsung)
+    rows = [(row["document_id"], row["document_version"], row["symbols"]) for row in view(worker_dsn)]
+    assert rows == [("101", 2, []), ("102", 1, ["005930"])]
+
+
 def test_disclosures_keep_their_symbols_too(worker_dsn, monkeypatch):
     save_dart(Store(worker_dsn), monkeypatch, "dart_original", MATCHES)
     [row] = view(worker_dsn)
