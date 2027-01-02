@@ -1,0 +1,641 @@
+{
+  "synthetic": true,
+  "observed_at": "2026-12-30T00:00:00Z",
+  "market_pages": [
+    {
+      "request": {
+        "market": "KOSPI",
+        "limit": 100,
+        "offset": 0
+      },
+      "response": {
+        "data": [
+          {
+            "id": 102,
+            "symbol": "000205",
+            "name": "예시전자",
+            "market": "KOSPI",
+            "stockType": "COMMON",
+            "currency": "KRW",
+            "etf": null,
+            "sector": null
+          },
+          {
+            "id": 101,
+            "symbol": "0001A0",
+            "name": "가상에너지솔루션",
+            "market": "KOSPI",
+            "stockType": "COMMON",
+            "currency": "KRW",
+            "etf": null,
+            "sector": null
+          },
+          {
+            "id": 104,
+            "symbol": "900104",
+            "name": "SK하이닉스",
+            "market": "KOSPI",
+            "stockType": "COMMON",
+            "currency": "KRW",
+            "sector": null,
+            "etf": null
+          },
+          {
+            "id": 105,
+            "symbol": "900105",
+            "name": "현대차",
+            "market": "KOSPI",
+            "stockType": "COMMON",
+            "currency": "KRW",
+            "sector": null,
+            "etf": null
+          },
+          {
+            "id": 106,
+            "symbol": "900106",
+            "name": "LG에너지솔루션",
+            "market": "KOSPI",
+            "stockType": "COMMON",
+            "currency": "KRW",
+            "sector": null,
+            "etf": null
+          },
+          {
+            "id": 107,
+            "symbol": "900107",
+            "name": "F&F홀딩스",
+            "market": "KOSPI",
+            "stockType": "COMMON",
+            "currency": "KRW",
+            "sector": null,
+            "etf": null
+          },
+          {
+            "id": 108,
+            "symbol": "900108",
+            "name": "가상전자",
+            "market": "KOSPI",
+            "stockType": "COMMON",
+            "currency": "KRW",
+            "sector": null,
+            "etf": null
+          },
+          {
+            "id": 109,
+            "symbol": "900109",
+            "name": "가상전자우",
+            "market": "KOSPI",
+            "stockType": "PREFERRED",
+            "currency": "KRW",
+            "sector": null,
+            "etf": null
+          }
+        ]
+      }
+    },
+    {
+      "request": {
+        "market": "KOSDAQ",
+        "limit": 100,
+        "offset": 0
+      },
+      "response": {
+        "data": [
+          {
+            "id": 103,
+            "symbol": "000903",
+            "name": "모형모빌리티",
+            "market": "KOSDAQ",
+            "stockType": "COMMON",
+            "currency": "KRW",
+            "etf": null,
+            "sector": null
+          }
+        ]
+      }
+    }
+  ],
+  "reviewed_aliases": [
+    {
+      "alias": "가상엔솔",
+      "stock_id": 101,
+      "kind": "ALIAS",
+      "valid_from": "2026-01-01",
+      "valid_until": null,
+      "source": "synthetic-review",
+      "reviewed": true
+    },
+    {
+      "alias": "별빛",
+      "stock_id": 102,
+      "kind": "ALIAS",
+      "valid_from": "2026-01-01",
+      "valid_until": null,
+      "source": "synthetic-review",
+      "reviewed": true
+    },
+    {
+      "alias": "별빛",
+      "stock_id": 103,
+      "kind": "ALIAS",
+      "valid_from": "2026-01-01",
+      "valid_until": null,
+      "source": "synthetic-review",
+      "reviewed": true
+    },
+    {
+      "alias": "가상운수",
+      "stock_id": 103,
+      "kind": "FORMER_NAME",
+      "valid_from": "2023-01-01",
+      "valid_until": "2025-01-01",
+      "source": "synthetic-review",
+      "reviewed": true
+    },
+    {
+      "alias": "LG엔솔",
+      "stock_id": 106,
+      "kind": "ALIAS",
+      "valid_from": "2026-01-01",
+      "valid_until": null,
+      "source": "synthetic-review",
+      "reviewed": true
+    }
+  ],
+  "notice": "전체 합성 예시. 일부 실명 표기는 탐색 회귀 시험 전용. ID·시장·코드·사건·문장은 임의 값.",
+  "dictionary_version": "dict-1930b5eb42b2924d",
+  "cases": [
+    {
+      "case": "누락되던 회사명과 조사",
+      "raw_input": {
+        "title": "합성 시험 누락되던 회사명과 조사",
+        "publisher": "예시일보",
+        "url": "https://example.org/news/101",
+        "published_at": "2026-12-30T01:00:00Z",
+        "content": "<p>SK하이닉스와 현대차는 실적을 발표했다.</p>"
+      },
+      "expected_blocks": [
+        {
+          "kind": "paragraph",
+          "section_path": [],
+          "text": "SK하이닉스와 현대차는 실적을 발표했다.",
+          "locator": {
+            "start": 3,
+            "end": 25
+          }
+        }
+      ],
+      "body_hash": "718e09c9365449ee6debdad6abbc78bf855425ea23702a5cf7b9a5568c95e0be",
+      "baseline_candidate_names": [],
+      "expected_mentions": [
+        {
+          "block_index": 0,
+          "surface": "SK하이닉스",
+          "start": 0,
+          "end": 6,
+          "outcome": "SINGLE",
+          "stock_ids": [
+            104
+          ],
+          "unverified_ids": []
+        },
+        {
+          "block_index": 0,
+          "surface": "현대차",
+          "start": 8,
+          "end": 11,
+          "outcome": "SINGLE",
+          "stock_ids": [
+            105
+          ],
+          "unverified_ids": []
+        }
+      ]
+    },
+    {
+      "case": "공백·영문·HTML 엔티티",
+      "raw_input": {
+        "title": "합성 시험 공백·영문·HTML 엔티티",
+        "publisher": "예시일보",
+        "url": "https://example.org/news/101",
+        "published_at": "2026-12-30T01:00:00Z",
+        "content": "<p>⭐ sk 하이닉스와 F&amp;F홀딩스는 공시했다.</p>"
+      },
+      "expected_blocks": [
+        {
+          "kind": "paragraph",
+          "section_path": [],
+          "text": "⭐ sk 하이닉스와 F&F홀딩스는 공시했다.",
+          "locator": {
+            "start": 3,
+            "end": 31
+          }
+        }
+      ],
+      "body_hash": "0c4767f27371fc12a2826866a685e3625222a902f8a136926bcc6baaaa5c3439",
+      "baseline_candidate_names": [
+        "F홀딩스"
+      ],
+      "expected_mentions": [
+        {
+          "block_index": 0,
+          "surface": "sk 하이닉스",
+          "start": 2,
+          "end": 9,
+          "outcome": "SINGLE",
+          "stock_ids": [
+            104
+          ],
+          "unverified_ids": []
+        },
+        {
+          "block_index": 0,
+          "surface": "F&F홀딩스",
+          "start": 11,
+          "end": 17,
+          "outcome": "SINGLE",
+          "stock_ids": [
+            107
+          ],
+          "unverified_ids": []
+        }
+      ]
+    },
+    {
+      "case": "별칭과 정식명은 같은 기업",
+      "raw_input": {
+        "title": "합성 시험 별칭과 정식명은 같은 기업",
+        "publisher": "예시일보",
+        "url": "https://example.org/news/101",
+        "published_at": "2026-12-30T01:00:00Z",
+        "content": "<p>LG엔솔은 투자했다. LG에너지솔루션이 다시 발표했다.</p>"
+      },
+      "expected_blocks": [
+        {
+          "kind": "paragraph",
+          "section_path": [],
+          "text": "LG엔솔은 투자했다. LG에너지솔루션이 다시 발표했다.",
+          "locator": {
+            "start": 3,
+            "end": 33
+          }
+        }
+      ],
+      "body_hash": "290448d16d2cbcefd6e887bfc2a44fc1ec066e09dd64ae283b81dc92b9b9e27e",
+      "baseline_candidate_names": [],
+      "expected_mentions": [
+        {
+          "block_index": 0,
+          "surface": "LG엔솔",
+          "start": 0,
+          "end": 4,
+          "outcome": "SINGLE",
+          "stock_ids": [
+            106
+          ],
+          "unverified_ids": []
+        },
+        {
+          "block_index": 0,
+          "surface": "LG에너지솔루션",
+          "start": 12,
+          "end": 20,
+          "outcome": "SINGLE",
+          "stock_ids": [
+            106
+          ],
+          "unverified_ids": []
+        }
+      ]
+    },
+    {
+      "case": "긴 이름 우선",
+      "raw_input": {
+        "title": "합성 시험 긴 이름 우선",
+        "publisher": "예시일보",
+        "url": "https://example.org/news/101",
+        "published_at": "2026-12-30T01:00:00Z",
+        "content": "<p>가상전자우가 올랐다.</p>"
+      },
+      "expected_blocks": [
+        {
+          "kind": "paragraph",
+          "section_path": [],
+          "text": "가상전자우가 올랐다.",
+          "locator": {
+            "start": 3,
+            "end": 14
+          }
+        }
+      ],
+      "body_hash": "51ae3765229f9b88e0318997b4342a68b993df7249b33d279f69e35f5721d2e4",
+      "baseline_candidate_names": [],
+      "expected_mentions": [
+        {
+          "block_index": 0,
+          "surface": "가상전자우",
+          "start": 0,
+          "end": 5,
+          "outcome": "SINGLE",
+          "stock_ids": [
+            109
+          ],
+          "unverified_ids": []
+        }
+      ]
+    },
+    {
+      "case": "각각 등장한 두 종목",
+      "raw_input": {
+        "title": "합성 시험 각각 등장한 두 종목",
+        "publisher": "예시일보",
+        "url": "https://example.org/news/101",
+        "published_at": "2026-12-30T01:00:00Z",
+        "content": "<p>가상전자와 가상전자우가 발표했다.</p>"
+      },
+      "expected_blocks": [
+        {
+          "kind": "paragraph",
+          "section_path": [],
+          "text": "가상전자와 가상전자우가 발표했다.",
+          "locator": {
+            "start": 3,
+            "end": 21
+          }
+        }
+      ],
+      "body_hash": "b8fd746e1a0503a39da1a7da328ac668fda366f6c59e004fbc32a3fa6626efc7",
+      "baseline_candidate_names": [
+        "가상전자"
+      ],
+      "expected_mentions": [
+        {
+          "block_index": 0,
+          "surface": "가상전자",
+          "start": 0,
+          "end": 4,
+          "outcome": "SINGLE",
+          "stock_ids": [
+            108
+          ],
+          "unverified_ids": []
+        },
+        {
+          "block_index": 0,
+          "surface": "가상전자우",
+          "start": 6,
+          "end": 11,
+          "outcome": "SINGLE",
+          "stock_ids": [
+            109
+          ],
+          "unverified_ids": []
+        }
+      ]
+    },
+    {
+      "case": "동명 후보 유지",
+      "raw_input": {
+        "title": "합성 시험 동명 후보 유지",
+        "publisher": "예시일보",
+        "url": "https://example.org/news/101",
+        "published_at": "2026-12-30T01:00:00Z",
+        "content": "<p>별빛이 움직였다.</p>"
+      },
+      "expected_blocks": [
+        {
+          "kind": "paragraph",
+          "section_path": [],
+          "text": "별빛이 움직였다.",
+          "locator": {
+            "start": 3,
+            "end": 12
+          }
+        }
+      ],
+      "body_hash": "e5c503dab8276d3cc94a41044602688641e6640eeac88ca4440829e17d28fd40",
+      "baseline_candidate_names": [],
+      "expected_mentions": [
+        {
+          "block_index": 0,
+          "surface": "별빛",
+          "start": 0,
+          "end": 2,
+          "outcome": "MULTIPLE",
+          "stock_ids": [
+            102,
+            103
+          ],
+          "unverified_ids": []
+        }
+      ]
+    },
+    {
+      "case": "태그로 나뉜 이름과 반복",
+      "raw_input": {
+        "title": "합성 시험 태그로 나뉜 이름과 반복",
+        "publisher": "예시일보",
+        "url": "https://example.org/news/101",
+        "published_at": "2026-12-30T01:00:00Z",
+        "content": "<p>SK<b>하이</b>닉스는 투자를 늘렸다.</p><p>SK하이닉스가 밝혔다.</p>"
+      },
+      "expected_blocks": [
+        {
+          "kind": "paragraph",
+          "section_path": [],
+          "text": "SK하이닉스는 투자를 늘렸다.",
+          "locator": {
+            "start": 3,
+            "end": 26
+          }
+        },
+        {
+          "kind": "paragraph",
+          "section_path": [],
+          "text": "SK하이닉스가 밝혔다.",
+          "locator": {
+            "start": 33,
+            "end": 45
+          }
+        }
+      ],
+      "body_hash": "17e39c136fdee4e10e5550db9550cbca0df6fffaa953e41656cf365bf8fad44c",
+      "baseline_candidate_names": [],
+      "expected_mentions": [
+        {
+          "block_index": 0,
+          "surface": "SK하이닉스",
+          "start": 0,
+          "end": 6,
+          "outcome": "SINGLE",
+          "stock_ids": [
+            104
+          ],
+          "unverified_ids": []
+        },
+        {
+          "block_index": 1,
+          "surface": "SK하이닉스",
+          "start": 0,
+          "end": 6,
+          "outcome": "SINGLE",
+          "stock_ids": [
+            104
+          ],
+          "unverified_ids": []
+        }
+      ]
+    },
+    {
+      "case": "문단 경계에서 자르기",
+      "raw_input": {
+        "title": "합성 시험 문단 경계에서 자르기",
+        "publisher": "예시일보",
+        "url": "https://example.org/news/101",
+        "published_at": "2026-12-30T01:00:00Z",
+        "content": "<p>SK</p><p>하이닉스는 투자했다.</p>"
+      },
+      "expected_blocks": [
+        {
+          "kind": "paragraph",
+          "section_path": [],
+          "text": "SK",
+          "locator": {
+            "start": 3,
+            "end": 5
+          }
+        },
+        {
+          "kind": "paragraph",
+          "section_path": [],
+          "text": "하이닉스는 투자했다.",
+          "locator": {
+            "start": 12,
+            "end": 23
+          }
+        }
+      ],
+      "body_hash": "388223641efcf4dafc02d0f711b6791390f9b89aa6fa222acf694efe9cee3551",
+      "baseline_candidate_names": [],
+      "expected_mentions": []
+    },
+    {
+      "case": "다른 단어의 일부",
+      "raw_input": {
+        "title": "합성 시험 다른 단어의 일부",
+        "publisher": "예시일보",
+        "url": "https://example.org/news/101",
+        "published_at": "2026-12-30T01:00:00Z",
+        "content": "<p>가상전자기기는 새 상품이다.</p>"
+      },
+      "expected_blocks": [
+        {
+          "kind": "paragraph",
+          "section_path": [],
+          "text": "가상전자기기는 새 상품이다.",
+          "locator": {
+            "start": 3,
+            "end": 18
+          }
+        }
+      ],
+      "body_hash": "76d850a08c2b9b9ff3dc27acc4944bd88ceb34fc213fb2fa6469cfdcd5933e0f",
+      "baseline_candidate_names": [],
+      "expected_mentions": []
+    },
+    {
+      "case": "기업 없음",
+      "raw_input": {
+        "title": "합성 시험 기업 없음",
+        "publisher": "예시일보",
+        "url": "https://example.org/news/101",
+        "published_at": "2026-12-30T01:00:00Z",
+        "content": "<p>오늘 시장은 조용했다.</p>"
+      },
+      "expected_blocks": [
+        {
+          "kind": "paragraph",
+          "section_path": [],
+          "text": "오늘 시장은 조용했다.",
+          "locator": {
+            "start": 3,
+            "end": 15
+          }
+        }
+      ],
+      "body_hash": "92a90b297d3108fb3abced1534ab5447bdaa0ebdc45b88c81e68bbb920e9a323",
+      "baseline_candidate_names": [],
+      "expected_mentions": []
+    },
+    {
+      "case": "사전 첫 관측 이전",
+      "raw_input": {
+        "title": "합성 시험 사전 첫 관측 이전",
+        "publisher": "예시일보",
+        "url": "https://example.org/news/101",
+        "published_at": "2026-12-29T01:00:00Z",
+        "content": "<p>현대차는 계획을 밝혔다.</p>"
+      },
+      "expected_blocks": [
+        {
+          "kind": "paragraph",
+          "section_path": [],
+          "text": "현대차는 계획을 밝혔다.",
+          "locator": {
+            "start": 3,
+            "end": 16
+          }
+        }
+      ],
+      "body_hash": "87236b1b72c881475dc53d9c0d89efdea53fdc7bbab055b79ddd40c88e584ded",
+      "baseline_candidate_names": [],
+      "expected_mentions": [
+        {
+          "block_index": 0,
+          "surface": "현대차",
+          "start": 0,
+          "end": 3,
+          "outcome": "UNVERIFIED",
+          "stock_ids": [],
+          "unverified_ids": [
+            105
+          ]
+        }
+      ]
+    },
+    {
+      "case": "기간이 끝난 옛 이름",
+      "raw_input": {
+        "title": "합성 시험 기간이 끝난 옛 이름",
+        "publisher": "예시일보",
+        "url": "https://example.org/news/101",
+        "published_at": "2026-12-30T01:00:00Z",
+        "content": "<p>가상운수가 다시 언급됐다.</p>"
+      },
+      "expected_blocks": [
+        {
+          "kind": "paragraph",
+          "section_path": [],
+          "text": "가상운수가 다시 언급됐다.",
+          "locator": {
+            "start": 3,
+            "end": 17
+          }
+        }
+      ],
+      "body_hash": "d435c30a3a7cdba7155ce8e43f872f471eb4ca5f6334efa668c4ef720a355614",
+      "baseline_candidate_names": [],
+      "expected_mentions": [
+        {
+          "block_index": 0,
+          "surface": "가상운수",
+          "start": 0,
+          "end": 4,
+          "outcome": "EMPTY",
+          "stock_ids": [],
+          "unverified_ids": []
+        }
+      ]
+    }
+  ]
+}

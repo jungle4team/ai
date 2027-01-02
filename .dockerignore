@@ -1,0 +1,9 @@
+*
+!pyproject.toml
+!uv.lock
+!app/
+!tests/
+**/__pycache__/
+**/*.pyc
+**/.env*
+!docs/document-pipeline-v1/
