@@ -2,7 +2,7 @@
 
 **STEP 0 · 2026-12-30**　수집 완료 → 원문 조회 → 정규화 → 종목 대조 → 정제본 저장 → 청킹·분석 작업 등록
 
-[샘플 4건과 장애 사례](examples.json) · [종목 대조 예시 12건](stock-lookup.examples.json) · [JSON Schema](schema.json) · [원공시 ZIP](dart/2026-12-28/20261228000001.zip) · [정정공시 ZIP](dart/2026-12-29/20261229000002.zip)
+[샘플 4건과 장애 사례](examples.json) · [종목 대조 예시 14건](stock-lookup.examples.json) · [JSON Schema](schema.json) · [원공시 ZIP](dart/2026-12-28/20261228000001.zip) · [정정공시 ZIP](dart/2026-12-29/20261229000002.zip)
 
 이 문서는 병렬 개발을 위한 **구현 기준**이다. Kafka 토픽은 기존 [infra 설정](https://github.com/jungle4team/infra/blob/main/kafka/topics.txt)을 따른다. 세션 B의 정제 함수와 세션 C의 Kafka 워커는 `ai` 레포에서 개발한다. C는 FastAPI와 독립된 Python 프로세스다. 백엔드는 기존 종목 검색 API를 제공한다. Kafka 이벤트와 정규화 입출력은 v1을 유지한다.
 
@@ -176,9 +176,9 @@ AI 워커가 문서 한 버전으로 `app.news.schemas`의 요청 객체를 만�
 | 후보가 둘 이상, 기준일의 근거가 부족, 코드의 종목과 이름이 가리키는 종목이 다름 | `AMBIGUOUS` | 세 필드 모두 null |
 | 해당하는 종목 없음. 이름의 일부만 같은 경우 포함 | `NOT_FOUND` | 세 필드 모두 null |
 
-사전은 목록을 직접 확인한 날부터 그 정식명과 코드를 인정하고, 검수한 별칭은 별칭에 적은 기간을 따른다. 확인한 날보다 앞서 발행한 문서를 정식명이나 코드로 찾으면 `AMBIGUOUS`이며 초기 백필 대부분이 여기에 해당한다. 미확정 후보도 원문·근거와 함께 남기고 정상 문서 처리를 계속한다.
+코드는 종목별 첫 확인일 전에도 기간 제한 없이 인정한다. 이름은 사전 전체의 첫 확인일에 관측한 종목의 첫 정식명만 최대 365일 전까지 인정한다. 같은 종목에 검색 키가 다른 검수 옛 사명이 있으면 그 종료일부터 인정하며, 종료일을 모르면 소급하지 않는다. 별칭 자체는 [종목 사전](../stock-dictionary.md)에 기록한 유효 기간을 따른다. 미확정 후보도 원문·근거와 함께 남기고 정상 문서 처리를 계속한다.
 
-[종목 대조 예시 12건](stock-lookup.examples.json)은 각 사례의 `listings`와 `reviewed_aliases`로 2026-12-30에 처음 만든 사전에 `company_candidates`를 `on` 날짜로 대조한다. `listings=null`은 사전을 만들지 않은 상태다. `expected.retry`는 재시도 여부, `expected.matches`는 저장할 대조 행의 주요 필드다. 이 파일은 워커 테스트 전용이며 Kafka·정규화 v1 스키마의 대상에 포함되지 않는다.
+[종목 대조 예시 14건](stock-lookup.examples.json)은 각 사례의 `listings`와 `reviewed_aliases`로 2026-12-30에 처음 만든 사전에 `company_candidates`를 `on` 날짜로 대조한다. `listings=null`은 사전을 만들지 않은 상태다. `expected.retry`는 재시도 여부, `expected.matches`는 저장할 대조 행의 주요 필드다. 이 파일은 워커 테스트 전용이며 Kafka·정규화 v1 스키마의 대상에 포함되지 않는다.
 
 ## 5. PostgreSQL 저장과 재처리
 

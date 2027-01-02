@@ -580,6 +580,41 @@
           "surface": "현대차",
           "start": 0,
           "end": 3,
+          "outcome": "SINGLE",
+          "stock_ids": [
+            105
+          ],
+          "unverified_ids": []
+        }
+      ]
+    },
+    {
+      "case": "사전 첫 관측 366일 전",
+      "raw_input": {
+        "title": "합성 시험 사전 첫 관측 366일 전",
+        "publisher": "예시일보",
+        "url": "https://example.org/news/101",
+        "published_at": "2025-12-29T01:00:00Z",
+        "content": "<p>현대차는 계획을 밝혔다.</p>"
+      },
+      "expected_blocks": [
+        {
+          "kind": "paragraph",
+          "section_path": [],
+          "text": "현대차는 계획을 밝혔다.",
+          "locator": {
+            "start": 3,
+            "end": 16
+          }
+        }
+      ],
+      "body_hash": "87236b1b72c881475dc53d9c0d89efdea53fdc7bbab055b79ddd40c88e584ded",
+      "expected_mentions": [
+        {
+          "block_index": 0,
+          "surface": "현대차",
+          "start": 0,
+          "end": 3,
           "outcome": "UNVERIFIED",
           "stock_ids": [],
           "unverified_ids": [

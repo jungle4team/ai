@@ -29,8 +29,10 @@ def test_outcomes_distinguish_empty_single_multiple_and_unverified(harness):
     assert dictionary.lookup("없는기업", on=ON).outcome == "EMPTY"
     assert dictionary.lookup("가상엔솔", on=ON).outcome == "SINGLE"
     assert dictionary.lookup("별빛", on=ON).outcome == "MULTIPLE"
-    # 첫 관측 전 날짜는 지금 이름만으로 확정하지 않는다.
-    past = dictionary.lookup("가상에너지솔루션", on=date(2026, 12, 29))
+    for day in (date(2026, 12, 29), date(2025, 12, 30)):
+        result = dictionary.lookup("가상에너지솔루션", on=day)
+        assert result.outcome == "SINGLE" and ids(result.candidates) == [101]
+    past = dictionary.lookup("가상에너지솔루션", on=date(2025, 12, 29))
     assert past.outcome == "UNVERIFIED"
     assert past.candidates == () and ids(past.unverified) == [101]
 
@@ -217,8 +219,8 @@ def test_symbol_lookup_follows_the_dates_the_stock_was_seen(harness):
     (found,) = dictionary.lookup_symbol("0001A0", on=ON).candidates
     assert (found.stock_id, found.canonical_name) == (101, "가상에너지솔루션")
     assert dictionary.lookup_symbol("999999", on=ON).outcome == "EMPTY"
-    # 첫 관측 전에는 코드만으로도 확정하지 않는다.
-    assert dictionary.lookup_symbol("0001A0", on=date(2026, 12, 29)).outcome == "UNVERIFIED"
+    for day in (date(2026, 12, 29), date(2020, 1, 1)):
+        assert dictionary.lookup_symbol("0001A0", on=day).outcome == "SINGLE"
 
 
 def test_symbol_lookup_keeps_the_id_across_a_rename(harness):
@@ -226,5 +228,37 @@ def test_symbol_lookup_keeps_the_id_across_a_rename(harness):
     next(s for s in harness.backend.stocks if s["id"] == 101)["name"] = "가상에너지"
     harness.refresh("2026-12-31T00:00:00Z")
     dictionary = harness.store.open()
+    before = date(2026, 12, 29)
+    assert dictionary.lookup("가상에너지솔루션", on=before).outcome == "SINGLE"
+    assert dictionary.lookup("가상에너지", on=before).outcome == "UNVERIFIED"
+    assert dictionary.lookup_symbol("0001A0", on=before).outcome == "SINGLE"
     for day in (date(2026, 12, 30), date(2026, 12, 31)):
         assert ids(dictionary.lookup_symbol("0001A0", on=day).candidates) == [101]
+
+
+def test_later_listing_extends_only_the_symbol(harness):
+    harness.refresh()
+    harness.backend.stocks.append(stock(104, "000904", "신규전자", "KOSDAQ"))
+    harness.refresh("2026-12-31T00:00:00Z")
+    dictionary = harness.store.open()
+    for day in (date(2026, 12, 29), ON):
+        assert dictionary.lookup("신규전자", on=day).outcome == "UNVERIFIED"
+        assert dictionary.lookup_symbol("000904", on=day).outcome == "SINGLE"
+
+
+@pytest.mark.parametrize("until, expected", [("2026-12-29", "SINGLE"), (None, "UNVERIFIED")])
+def test_former_name_limits_only_earlier_official_name(harness, until, expected):
+    harness.aliases.append(alias("옛전자", 102, kind="FORMER_NAME", valid_until=until))
+    harness.refresh()
+    dictionary = harness.store.open()
+    before = date(2026, 12, 28)
+    assert dictionary.lookup("예시전자", on=before).outcome == "UNVERIFIED"
+    assert dictionary.lookup_symbol("000205", on=before).outcome == "SINGLE"
+    assert dictionary.lookup("예시전자", on=date(2026, 12, 29)).outcome == expected
+    assert dictionary.lookup("예시전자", on=ON).outcome == "SINGLE"
+
+
+def test_same_search_key_does_not_block_earlier_name(harness):
+    harness.aliases.append(alias("예시 전자", 102, kind="FORMER_NAME", valid_until=None))
+    harness.refresh()
+    assert harness.store.open().lookup("예시전자", on=date(2026, 12, 29)).outcome == "SINGLE"

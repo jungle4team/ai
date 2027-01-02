@@ -16,7 +16,7 @@ from .common import NormalizationError
 from .schemas import Candidate, NewsParagraph
 
 # 아래 탐색 규칙을 바꾸면 이 값을 올린다. 같은 사전이라도 결과가 달라진다.
-MATCH_RULE = "name-match-5"
+MATCH_RULE = "name-match-6"
 CACHED_MATCHERS = 2
 # 사전은 한 글자 별칭을 거부하지만 한 글자 정식명은 받는다. "원"이라는 상장사가 "100억 원"에 걸린다.
 MIN_KEY_LENGTH = 2

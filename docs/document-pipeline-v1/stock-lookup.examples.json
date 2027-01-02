@@ -98,6 +98,30 @@
     "on": "2026-12-29",
     "expected": {
       "retry": false,
+      "matches": [{"candidate_index": 0, "status": "MATCHED", "stock_id": 101, "symbol": "000001", "market": "KOSPI"}]
+    }
+  },
+  "news_before_first_seen": {
+    "listings": [
+      {"id": 101, "symbol": "000001", "name": "가상전자", "market": "KOSPI", "stockType": "COMMON"}
+    ],
+    "reviewed_aliases": [],
+    "company_candidates": [{"name": "가상전자", "corp_code": null, "stock_code": null, "block_index": 0}],
+    "on": "2026-12-29",
+    "expected": {
+      "retry": false,
+      "matches": [{"candidate_index": 0, "status": "MATCHED", "stock_id": 101, "symbol": "000001", "market": "KOSPI"}]
+    }
+  },
+  "news_366_days_before_first_seen": {
+    "listings": [
+      {"id": 101, "symbol": "000001", "name": "가상전자", "market": "KOSPI", "stockType": "COMMON"}
+    ],
+    "reviewed_aliases": [],
+    "company_candidates": [{"name": "가상전자", "corp_code": null, "stock_code": null, "block_index": 0}],
+    "on": "2025-12-29",
+    "expected": {
+      "retry": false,
       "matches": [{"candidate_index": 0, "status": "AMBIGUOUS", "stock_id": null, "symbol": null, "market": null}]
     }
   },
