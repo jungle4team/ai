@@ -138,7 +138,8 @@ GRANT DELETE ON stock_review.retries TO review_app;
 읽기 권한만 있는 계정을 쓴다.
 
 ```sql
-GRANT SELECT ON normalized_documents, document_company_matches TO stock_review_reader;  -- 정제 DB
+GRANT USAGE ON SCHEMA ai TO stock_review_reader;  -- 정제 DB
+GRANT SELECT ON ai.normalized_documents, ai.document_company_matches TO stock_review_reader;
 GRANT USAGE ON SCHEMA pipeline TO stock_review_reader;                                  -- 수집기 DB
 GRANT SELECT ON pipeline.document_versions TO stock_review_reader;
 ```

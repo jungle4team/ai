@@ -71,12 +71,13 @@ class Session:
     def _rows(self, where: str, args: tuple) -> list[dict]:
         with self.documents.transaction():
             rows = self.documents.execute(
-                f"SELECT {COLUMNS} FROM normalized_documents WHERE document_type = 'NEWS' AND {where}", args
+                f"SELECT {COLUMNS} FROM ai.normalized_documents WHERE document_type = 'NEWS' AND {where}",
+                args,
             ).fetchall()
             matches = self.documents.execute(
                 """SELECT normalized_id::text AS normalized_id, candidate_index, status, stock_id,
                           symbol, market
-                   FROM document_company_matches WHERE normalized_id = ANY(%s::uuid[])
+                   FROM ai.document_company_matches WHERE normalized_id = ANY(%s::uuid[])
                    ORDER BY normalized_id, candidate_index""",
                 ([row["normalized_id"] for row in rows],),
             ).fetchall()
@@ -102,7 +103,7 @@ class Session:
     def ids(self) -> set[str]:
         with self.documents.transaction():
             rows = self.documents.execute(
-                "SELECT normalized_id::text AS normalized_id FROM normalized_documents "
+                "SELECT normalized_id::text AS normalized_id FROM ai.normalized_documents "
                 "WHERE document_type = 'NEWS'"
             )
             return {row["normalized_id"] for row in rows}

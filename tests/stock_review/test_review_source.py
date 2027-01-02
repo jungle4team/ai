@@ -1,6 +1,7 @@
-"""Collection from PostgreSQL shaped like #38 (unmerged) and the crawler view. Isolated cluster only."""
+"""Collection from PostgreSQL with the ai schema and the crawler view. Isolated cluster only."""
 
 from datetime import UTC, datetime
+from pathlib import Path
 
 import psycopg
 import pytest
@@ -12,22 +13,25 @@ from app.stock_review import __main__ as cli
 from app.stock_review import dataset, metrics, sampling, source
 from app.stock_review.store import Store
 
-# The columns of 001_documents.sql at 8eef32c that the collector reads.
-SCHEMA = """
-CREATE TABLE normalized_documents (
+# This branch predates the worker migration. Use it whenever the worker is present.
+MIGRATION = Path(__file__).resolve().parents[2] / "app/document_worker/001_documents.sql"
+WORKER_STUB = """
+CREATE SCHEMA ai;
+CREATE TABLE ai.normalized_documents (
     normalized_id uuid PRIMARY KEY,
     source text NOT NULL,
     document_id text NOT NULL,
     document_version integer NOT NULL,
     document_type text NOT NULL,
+    processing_mode text NOT NULL,
     normalizer_version text NOT NULL,
     body_hash char(64) NOT NULL,
     result jsonb NOT NULL,
     created_at timestamptz NOT NULL DEFAULT now(),
     UNIQUE (source, document_id, document_version, normalizer_version)
 );
-CREATE TABLE document_company_matches (
-    normalized_id uuid NOT NULL REFERENCES normalized_documents,
+CREATE TABLE ai.document_company_matches (
+    normalized_id uuid NOT NULL REFERENCES ai.normalized_documents,
     candidate_index integer NOT NULL,
     status text NOT NULL,
     stock_id bigint,
@@ -35,6 +39,8 @@ CREATE TABLE document_company_matches (
     market text,
     PRIMARY KEY (normalized_id, candidate_index)
 );
+"""
+CRAWLER_SCHEMA = """
 CREATE SCHEMA pipeline;
 CREATE TABLE pipeline.document_versions (
     source text, document_id text, document_version integer, document_type text, input jsonb,
@@ -46,7 +52,9 @@ CREATE TABLE pipeline.document_versions (
 @pytest.fixture
 def upstream(document_db):
     with psycopg.connect(document_db, autocommit=True) as conn:
-        conn.execute(SCHEMA)
+        conn.execute(MIGRATION.read_text(encoding="utf-8") if MIGRATION.exists() else WORKER_STUB)
+        conn.execute("RESET search_path")
+        conn.execute(CRAWLER_SCHEMA)
         yield conn
 
 
@@ -55,11 +63,17 @@ def publish(conn, n: int, created_at: str = "2026-01-05T00:00:00Z", *, raw: bool
     result, ref = item["result"], item["result"]["raw_ref"]
     key = (ref["source"], ref["document_id"], ref["document_version"])
     conn.execute(
-        "INSERT INTO normalized_documents VALUES (%s, %s, %s, %s, 'NEWS', %s, %s, %s, %s)",
+        """INSERT INTO ai.normalized_documents
+           (normalized_id, source, document_id, document_version, document_type, processing_mode,
+            normalizer_version, body_hash, result, created_at)
+           VALUES (%s, %s, %s, %s, 'NEWS', 'REALTIME', %s, %s, %s, %s)""",
         (doc_id(n), *key, result["normalizer_version"], result["body_hash"], Jsonb(result), created_at),
     )
     conn.execute(
-        "INSERT INTO document_company_matches VALUES (%s, 0, 'MATCHED', 102, '000205', 'KOSPI')", (doc_id(n),)
+        """INSERT INTO ai.document_company_matches
+           (normalized_id, candidate_index, status, stock_id, symbol, market)
+           VALUES (%s, 0, 'MATCHED', 102, '000205', 'KOSPI')""",
+        (doc_id(n),),
     )
     if raw:
         publish_raw(conn, n)
@@ -151,14 +165,14 @@ def test_a_select_only_role_is_enough_and_the_connection_cannot_write(upstream, 
     publish(upstream, 1)
     upstream.execute("DROP ROLE IF EXISTS review_reader")
     upstream.execute("CREATE ROLE review_reader LOGIN")
-    upstream.execute("GRANT USAGE ON SCHEMA public, pipeline TO review_reader")
-    upstream.execute("GRANT SELECT ON ALL TABLES IN SCHEMA public, pipeline TO review_reader")
+    upstream.execute("GRANT USAGE ON SCHEMA ai, pipeline TO review_reader")
+    upstream.execute("GRANT SELECT ON ALL TABLES IN SCHEMA ai, pipeline TO review_reader")
     dsn = make_conninfo(document_db, user="review_reader")
     reader = source.PostgresSource(dsn, dsn)
     assert source.collect(store, reader)["added"] == 1
     with source.PostgresSource(document_db).open() as session:  # even the owner is read-only here
         with pytest.raises(psycopg.errors.ReadOnlySqlTransaction):
-            session.documents.execute("DELETE FROM document_company_matches")
+            session.documents.execute("DELETE FROM ai.document_company_matches")
 
 
 def test_an_unreachable_source_marks_nothing_and_hides_the_connection_string(store, monkeypatch, capsys):
