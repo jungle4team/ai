@@ -133,8 +133,9 @@ def producer():
 
 
 def test_normalize_publish_independent_groups(worker_dsn, producer, tmp_path):
-    # 기업 후보가 없는 입력이므로 사전을 만들지 않아도 처리돼야 한다.
-    missing = tmp_path / "dictionary"
+    # 뉴스는 기업 후보를 찾기 전에 사전을 열므로, 후보가 없는 입력이어도 사전이 있어야 한다.
+    dictionary = tmp_path / "dictionary"
+    publish_dictionary(dictionary, date.today())
     sample = json.loads((CONTRACT / "examples.json").read_text())["news_live"]
     document_id = str(uuid4().int % 10**15 + 1)
     key = f"PUBLISHER:{document_id}"
@@ -148,7 +149,7 @@ def test_normalize_publish_independent_groups(worker_dsn, producer, tmp_path):
         db.execute("""CREATE VIEW pipeline.document_versions AS
                    SELECT 'PUBLISHER' AS source, 'NEWS' AS document_type, 'REALTIME' AS collection_mode,
                           document_id, document_version, input FROM test_inputs""")
-        with worker("consume", worker_dsn, missing), worker("publish", worker_dsn, missing):
+        with worker("consume", worker_dsn, dictionary), worker("publish", worker_dsn, dictionary):
             for version, copies in ((1, 10), (2, 1)):
                 ref = sample["collected"]["raw_ref"] | {
                     "document_id": document_id,
