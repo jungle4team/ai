@@ -66,7 +66,16 @@ def test_migrate_moves_public_tables_with_rows(document_db):
 def test_migrate_adds_document_columns_to_existing_rows(document_db):
     assert migrate(document_db).returncode == 0
     Store(document_db).save(*news(), MATCHES)
-    columns = ("title", "publisher", "original_url", "published_date", "published_at", "body_text")
+    columns = (
+        "title",
+        "publisher",
+        "original_url",
+        "published_date",
+        "published_at",
+        "body_text",
+        "dictionary_version",
+        "match_rule",
+    )
     with psycopg.connect(document_db) as conn:
         # 이 컬럼들이 없던 때의 표를 만든다. 그때는 View도 없었다.
         conn.execute("DROP VIEW ai.briefing_documents_v1")

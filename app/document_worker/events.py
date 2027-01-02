@@ -8,7 +8,8 @@ from pydantic import Field
 
 from app.news.schemas import DTO, DartRef, DartResponse, Instant, NewsRef, NewsResponse, RequestId
 
-NORMALIZER_VERSION = "norm-1"
+# 문서 유형별 정제 규칙 버전. 뉴스는 기업 후보를 종목 사전 탐색으로 뽑으면서 norm-2가 됐다.
+NORMALIZER_VERSIONS = {"NEWS": "norm-2", "DISCLOSURE": "norm-1"}
 type Mode = Literal["REALTIME", "BACKFILL"]
 type Result = NewsResponse | DartResponse
 

@@ -8,7 +8,7 @@ from psycopg.types.json import Jsonb
 
 from app.news.common import body_text
 
-from .events import NORMALIZER_VERSION, Collected, Result, normalized_event
+from .events import NORMALIZER_VERSIONS, Collected, Result, normalized_event
 from .source import display_fields
 from .stocks import Match
 
@@ -24,11 +24,25 @@ class Store:
                 """SELECT 1 FROM ai.document_work
                    WHERE source = %s AND document_id = %s AND document_version = %s
                      AND stage = 'normalize' AND processor_version = %s""",
-                (ref.source, ref.document_id, ref.document_version, NORMALIZER_VERSION),
+                (
+                    ref.source,
+                    ref.document_id,
+                    ref.document_version,
+                    NORMALIZER_VERSIONS[ref.document_type],
+                ),
             ).fetchone()
             return row is not None
 
-    def save(self, event: Collected, raw: dict, result: Result, matches: list[Match]) -> bool:
+    def save(
+        self,
+        event: Collected,
+        raw: dict,
+        result: Result,
+        matches: list[Match],
+        *,
+        matched_by: tuple[str, str] | None = None,
+    ) -> bool:
+        """matched_by는 뉴스 후보를 찾은 (사전 버전, 탐색 규칙). 재처리 대상을 고를 때 쓴다."""
         if [m.candidate_index for m in matches] != list(range(len(result.company_candidates))):
             raise ValueError("종목 대조 결과가 정제본의 후보 순서와 일치하지 않습니다.")
 
@@ -55,8 +69,9 @@ class Store:
                 """INSERT INTO ai.normalized_documents
                    (source, document_id, document_version, document_type, collection_mode,
                     processing_mode, normalized_id, normalizer_version, body_hash, result,
-                    title, publisher, original_url, published_date, published_at, body_text)
-                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+                    title, publisher, original_url, published_date, published_at, body_text,
+                    dictionary_version, match_rule)
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
                 (
                     *key,
                     *modes,
@@ -65,6 +80,7 @@ class Store:
                     result.body_hash,
                     document,
                     *columns,
+                    *(matched_by or (None, None)),
                 ),
             )
             if matches:

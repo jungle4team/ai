@@ -13,7 +13,8 @@ from confluent_kafka import Message
 from pydantic import Field, NonNegativeInt, PositiveInt
 
 from app.news.common import block_text
-from app.news.schemas import DTO, Error, Instant
+from app.news.company_matcher import MATCH_RULE
+from app.news.schemas import DTO, Error, Instant, NewsResponse
 
 from .events import Collected, ProcessingError, Result, timestamp
 from .publisher import Send
@@ -102,12 +103,22 @@ class Processor:
             return False
         raw = attempt(lambda: read_input(self.crawler_dsn, event), self.sleep)
         result = attempt(lambda: normalize(event, raw), self.sleep)
+        on = published_on(raw)
+        dictionary = matched_by = None
+        if isinstance(result, NewsResponse):
+            matcher = attempt(self.stocks.matcher, self.sleep)
+            dictionary = matcher.dictionary
+            found = matcher.match(result.blocks, published_at=raw["published_at"])
+            result.company_candidates = list(found.candidates)
+            matched_by = (dictionary.version, MATCH_RULE)
         self.evidence.verify(result)
         matches = attempt(
-            lambda: self.stocks.match(result.company_candidates, on=published_on(raw)),
+            lambda: self.stocks.match(result.company_candidates, on=on, dictionary=dictionary),
             self.sleep,
         )
-        return attempt(lambda: self.store.save(event, raw, result, matches), self.sleep)
+        return attempt(
+            lambda: self.store.save(event, raw, result, matches, matched_by=matched_by), self.sleep
+        )
 
     def handle(self, record: Message, replay: bool = False) -> None:
         topic = record.topic()
