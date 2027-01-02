@@ -37,12 +37,12 @@ def view(dsn):
         return conn.execute("SELECT * FROM ai.briefing_documents_v1 ORDER BY source, document_id").fetchall()
 
 
-def save_correction(store, monkeypatch):
+def save_dart(store, monkeypatch, name, matches):
     monkeypatch.setenv("DART_ARCHIVE_ROOT", str(ROOT / "dart"))
-    case = CASES["dart_correction"]
+    case = CASES[name]
     event = Collected.model_validate(case["collected"])
     raw = case["request"]["input"]
-    assert store.save(event, raw, normalize(event, raw), [Match(0, "NOT_FOUND")])
+    assert store.save(event, raw, normalize(event, raw), matches)
 
 
 def test_columns_are_what_the_backend_reads(worker_dsn, monkeypatch):
@@ -55,7 +55,7 @@ def test_columns_are_what_the_backend_reads(worker_dsn, monkeypatch):
     assert columns == COLUMNS
 
     store = Store(worker_dsn)
-    save_correction(store, monkeypatch)
+    save_dart(store, monkeypatch, "dart_correction", [Match(0, "NOT_FOUND")])
     assert store.save(*news(), MATCHES)
     filing, article = view(worker_dsn)
     assert (filing["source"], filing["document_type"]) == ("DART", "DISCLOSURE")
@@ -89,6 +89,23 @@ def test_one_row_for_the_latest_version_and_its_latest_normalization(worker_dsn)
         conn.execute("INSERT INTO ai.normalized_documents SELECT * FROM again")
     [row] = view(worker_dsn)
     assert (row["document_version"], row["title"]) == (2, "다시 정제한 제목")
+
+
+def test_same_id_from_another_source_is_another_document(worker_dsn):
+    store = Store(worker_dsn)
+    assert store.save(*news(2), MATCHES)
+    event, raw, _ = news()
+    event.raw_ref.source = "NAVER"
+    event.event_id = str(uuid4())
+    assert store.save(event, raw, normalize(event, raw), MATCHES)
+    rows = [(row["source"], row["document_id"], row["document_version"]) for row in view(worker_dsn)]
+    assert rows == [("NAVER", "101", 1), ("PUBLISHER", "101", 2)]
+
+
+def test_disclosures_keep_their_symbols_too(worker_dsn, monkeypatch):
+    save_dart(Store(worker_dsn), monkeypatch, "dart_original", MATCHES)
+    [row] = view(worker_dsn)
+    assert (row["document_type"], row["symbols"]) == ("DISCLOSURE", ["000001"])
 
 
 def test_symbols_are_matched_codes_without_repeats(worker_dsn):

@@ -22,7 +22,7 @@ uv run python -m app.document_worker migrate
 
 워커는 정제본과 함께 제목, 매체, 원문 주소, 발행일, 본문 텍스트를 저장한다([계약 5절](document-pipeline-v1/README.md#5-postgresql-저장과-재처리)). 이 컬럼이 생기기 전에 저장한 행은 비어 있다. 같은 버전을 다시 받아도 완료한 문서는 건너뛰므로 채워지지 않는다.
 
-백엔드는 View `ai.briefing_documents_v1`만 읽는다([계약 5절](document-pipeline-v1/README.md#5-postgresql-저장과-재처리)). 배포 환경에서는 백엔드 계정을 워커 계정과 따로 두고 DB 소유자가 아래 두 권한만 준다. 다시 `migrate`해도 권한은 남는다.
+백엔드는 View `ai.briefing_documents_v1`만 읽는다([계약 5절](document-pipeline-v1/README.md#5-postgresql-저장과-재처리)). 배포 환경에서는 백엔드 계정을 워커 계정과 따로 두고, `migrate`를 실행한 계정(`ai` 스키마의 소유자)이나 관리자 계정으로 아래 두 권한만 준다. DB 소유자라도 스키마 소유자가 아니면 줄 수 없다. 준 뒤에는 백엔드 계정으로 View가 조회되는지 확인한다. 다시 `migrate`해도 권한은 남는다.
 
 ```sql
 GRANT USAGE ON SCHEMA ai TO <백엔드 계정>;
