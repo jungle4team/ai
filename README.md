@@ -2,7 +2,7 @@
 
 Python, FastAPI, LangGraph, LangSmith
 
-[Kafka 워커 실행·복구와 통합 검증](docs/document-worker.md)에서 별도 프로세스 설정과 백필 CSV 내보내기를 안내한다.
+[Kafka 워커 실행·복구와 통합 검증](docs/document-worker.md)에서 별도 프로세스 설정과 백필 CSV 내보내기를 안내한다. 정제한 문서의 분석 실행은 [뉴스·공시 분석](docs/document-analysis.md)에 있다.
 
 ## 텍스트와 음성의 공통 에이전트 인터페이스
 
