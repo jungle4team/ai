@@ -37,8 +37,9 @@ def test_initial_backfill(worker_dsn, tmp_path, monkeypatch):
                 (event.raw_ref.document_id, Jsonb(case["request"]["input"])),
             )
         done = Collected.model_validate(cases["news_live"]["collected"])
-        result = normalize(done, read_input(dsn, done))
-        Store(worker_dsn).save(done, result, [Match(0, "NOT_FOUND")])
+        raw = read_input(dsn, done)
+        result = normalize(done, raw)
+        Store(worker_dsn).save(done, raw, result, [Match(0, "NOT_FOUND")])
         csv = tmp_path / "complete.csv"
         assert export_keys(worker_dsn, csv)[1] == 1
         for expected in (1, 0):

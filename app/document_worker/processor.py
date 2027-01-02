@@ -5,7 +5,6 @@ import logging
 import time
 from collections import OrderedDict
 from collections.abc import Callable
-from datetime import date, datetime, timedelta, timezone
 from threading import Lock
 from typing import Literal
 
@@ -18,12 +17,11 @@ from app.news.schemas import DTO, Error, Instant
 
 from .events import Collected, ProcessingError, Result, timestamp
 from .publisher import Send
-from .source import normalize, read_input
+from .source import normalize, published_on, read_input
 from .stocks import StockLookup
 from .store import Store
 
 log = logging.getLogger(__name__)
-KST = timezone(timedelta(hours=9))
 
 
 class Failure(DTO):
@@ -83,16 +81,6 @@ def attempt[T](operation: Callable[[], T], sleep: Callable[[float], None]) -> T:
         sleep(delay)
 
 
-def published_on(raw: dict) -> date:
-    """문서를 발행한 한국 날짜. 발행 시각이 없는 공시는 접수일을 쓴다."""
-    if raw["published_at"] is None:
-        return date.fromisoformat(raw["receipt_date"])
-    try:
-        return datetime.fromisoformat(raw["published_at"]).astimezone(KST).date()
-    except OverflowError as exc:
-        raise ProcessingError("INVALID_INPUT", "발행 시각이 날짜 범위를 벗어남") from exc
-
-
 class Processor:
     def __init__(
         self,
@@ -119,7 +107,7 @@ class Processor:
             lambda: self.stocks.match(result.company_candidates, on=published_on(raw)),
             self.sleep,
         )
-        return attempt(lambda: self.store.save(event, result, matches), self.sleep)
+        return attempt(lambda: self.store.save(event, raw, result, matches), self.sleep)
 
     def handle(self, record: Message, replay: bool = False) -> None:
         topic = record.topic()

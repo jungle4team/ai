@@ -22,6 +22,15 @@ CREATE TABLE IF NOT EXISTS normalized_documents (
     UNIQUE (source, document_id, document_version, normalizer_version)
 );
 
+-- 목록과 상세에 보일 원문 정보. 이 컬럼이 생기기 전에 저장한 행은 비어 있다.
+ALTER TABLE normalized_documents
+    ADD COLUMN IF NOT EXISTS title text,
+    ADD COLUMN IF NOT EXISTS publisher text,
+    ADD COLUMN IF NOT EXISTS original_url text,
+    ADD COLUMN IF NOT EXISTS published_date date,
+    ADD COLUMN IF NOT EXISTS published_at timestamptz,
+    ADD COLUMN IF NOT EXISTS body_text text;
+
 CREATE TABLE IF NOT EXISTS document_company_matches (
     normalized_id uuid NOT NULL REFERENCES normalized_documents,
     candidate_index integer NOT NULL CHECK (candidate_index >= 0),

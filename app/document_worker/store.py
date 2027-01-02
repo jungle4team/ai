@@ -6,7 +6,10 @@ from tempfile import NamedTemporaryFile
 import psycopg
 from psycopg.types.json import Jsonb
 
+from app.news.common import body_text
+
 from .events import NORMALIZER_VERSION, Collected, Result, normalized_event
+from .source import display_fields
 from .stocks import Match
 
 
@@ -25,7 +28,7 @@ class Store:
             ).fetchone()
             return row is not None
 
-    def save(self, event: Collected, result: Result, matches: list[Match]) -> bool:
+    def save(self, event: Collected, raw: dict, result: Result, matches: list[Match]) -> bool:
         if [m.candidate_index for m in matches] != list(range(len(result.company_candidates))):
             raise ValueError("종목 대조 결과가 정제본의 후보 순서와 일치하지 않습니다.")
 
@@ -35,6 +38,7 @@ class Store:
         key = (ref.source, ref.document_id, ref.document_version, ref.document_type)
         modes = (event.collection_mode, event.processing_mode)
         document = Jsonb(result.model_dump(mode="json"))
+        columns = (*display_fields(event, raw), body_text(result.blocks))
 
         with psycopg.connect(self.dsn, connect_timeout=5) as conn, conn.cursor() as cur:
             # The claim only becomes a visible completion record at the commit below.
@@ -50,9 +54,18 @@ class Store:
             cur.execute(
                 """INSERT INTO ai.normalized_documents
                    (source, document_id, document_version, document_type, collection_mode,
-                    processing_mode, normalized_id, normalizer_version, body_hash, result)
-                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
-                (*key, *modes, normalized_id, result.normalizer_version, result.body_hash, document),
+                    processing_mode, normalized_id, normalizer_version, body_hash, result,
+                    title, publisher, original_url, published_date, published_at, body_text)
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+                (
+                    *key,
+                    *modes,
+                    normalized_id,
+                    result.normalizer_version,
+                    result.body_hash,
+                    document,
+                    *columns,
+                ),
             )
             if matches:
                 cur.executemany(

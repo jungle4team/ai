@@ -24,8 +24,12 @@ def block_text(block: Paragraph | Table) -> str:
     return "\n".join([block.title, block.unit or "", *("\t".join(row) for row in grid)])
 
 
+def body_text(blocks: Iterable[Paragraph | Table]) -> str:
+    return "\n\n".join(map(block_text, blocks))
+
+
 def body_hash(blocks: Iterable[Paragraph | Table]) -> str:
-    body = "\n\n".join(map(block_text, blocks))
+    body = body_text(blocks)
     if not body:
         raise NormalizationError("EMPTY_BODY")
     return sha256(body.encode()).hexdigest()

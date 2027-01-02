@@ -92,8 +92,9 @@ def test_dictionary_outage_to_dlt_and_replay(inputs, dictionary, monkeypatch, co
     assert send.call_count == 1
     publish(dictionary)
     job.handle(record(replay=dlt), replay=True)
-    saved, result, matches = store.save.call_args.args
+    saved, raw, result, matches = store.save.call_args.args
     assert saved.model_dump() == INITIAL["collected"]
+    assert raw == INITIAL["request"]["input"]
     assert result.model_dump() == INITIAL["response"]
     assert matches[0].status == "AMBIGUOUS"
 
@@ -202,13 +203,17 @@ def test_synthetic_corpus_and_correction(worker_dsn, inputs, dictionary, monkeyp
             job.handle(record(CASES[name]))
     assert opened.call_count == 102  # 같은 문서를 다시 받으면 대조하지 않는다.
     with psycopg.connect(worker_dsn) as db:
-        rows = db.execute("SELECT source, document_id, result FROM ai.normalized_documents").fetchall()
+        rows = db.execute(
+            "SELECT source, document_id, result, publisher FROM ai.normalized_documents"
+        ).fetchall()
         assert len(rows) == 102
-        for src, doc_id, result in rows:
+        for src, doc_id, result, publisher in rows:
             if src == "DART":
+                assert publisher == "OpenDART"
                 case = CASES["dart_correction" if doc_id.endswith("2") else "dart_original"]
                 assert result == case["response"]
             else:
+                assert publisher == inputs[f"{src}:{doc_id}"]["publisher"]
                 for block, expected in zip(result["blocks"], LIVE["response"]["blocks"], strict=True):
                     assert block["text"] == expected["text"]
                     start, end = block["locator"]["start"], block["locator"]["end"]
@@ -240,3 +245,15 @@ def test_contract_failure_replay_is_scoped_to_normalize(inputs):
     stocks.match.assert_not_called()
     store.save.assert_not_called()
     send.assert_not_called()
+
+
+def test_unreadable_title_goes_to_dlt(worker_dsn, inputs, dictionary):
+    publish(dictionary)
+    # 파이썬은 4300자리가 넘는 수를 바꾸지 않아, 제목의 문자 참조를 풀다가 ValueError가 난다.
+    inputs[LIVE["key"]] = LIVE["request"]["input"] | {"title": "속보 &#" + "1" * 4301 + ";"}
+    send = Mock()
+    Processor("", Store(worker_dsn), StockLookup(dictionary), send, pytest.fail).handle(record(LIVE))
+    topic, key, dlt = send.call_args.args
+    assert (topic, key, dlt["error"]["code"]) == ("dlt.normalize.realtime", LIVE["key"], "INVALID_INPUT")
+    with psycopg.connect(worker_dsn) as db:
+        assert db.execute("SELECT count(*) FROM ai.document_work").fetchone() == (0,)

@@ -62,6 +62,20 @@ def test_migrate_moves_public_tables_with_rows(document_db):
     assert counts(document_db) == (1, 1, 1, 1)
 
 
+def test_migrate_adds_document_columns_to_existing_rows(document_db):
+    assert migrate(document_db).returncode == 0
+    Store(document_db).save(*news(), MATCHES)
+    columns = ("title", "publisher", "original_url", "published_date", "published_at", "body_text")
+    with psycopg.connect(document_db) as conn:
+        # 이 컬럼들이 없던 때의 표를 만든다.
+        conn.execute(f"ALTER TABLE ai.normalized_documents DROP COLUMN {', DROP COLUMN '.join(columns)}")
+    assert migrate(document_db).returncode == 0
+    with psycopg.connect(document_db) as conn:
+        rows = conn.execute(f"SELECT {', '.join(columns)} FROM ai.normalized_documents").fetchall()
+    assert rows == [(None,) * len(columns)]
+    assert counts(document_db) == (1, 1, 1, 1)
+
+
 def test_migrate_rolls_back_moved_tables_when_the_last_one_conflicts(document_db):
     create_public_tables_with_a_row(document_db)
     with psycopg.connect(document_db) as conn:
