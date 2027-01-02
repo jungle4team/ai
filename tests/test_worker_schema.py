@@ -16,13 +16,17 @@ SQL = (ROOT / "app/document_worker/001_documents.sql").read_text(encoding="utf-8
 TABLES = ("document_company_matches", "document_outbox", "document_work", "normalized_documents")
 
 
-def migrate(dsn):
+def cli(dsn, *args):
     return subprocess.run(
-        [sys.executable, "-m", "app.document_worker", "migrate"],
+        [sys.executable, "-m", "app.document_worker", *args],
         cwd=ROOT,
         env=os.environ | {"AI_DATABASE_URL": dsn},
         capture_output=True,
     )
+
+
+def migrate(dsn):
+    return cli(dsn, "migrate")
 
 
 def tables(dsn):
@@ -59,8 +63,21 @@ def test_migrate_moves_public_tables_with_rows(document_db):
     assert counts(ai_dsn(document_db)) == (1, 1, 1, 1)
 
 
-def test_migrate_stops_when_both_schemas_have_the_table(document_db):
-    assert migrate(document_db).returncode == 0
+def test_migrate_rolls_back_moved_tables_when_the_last_one_conflicts(document_db):
     create_without_schema(document_db)
+    Store(document_db).save(*news(), MATCHES)
+    with psycopg.connect(document_db) as conn:
+        # 마지막에 옮기는 표만 겹친다. 앞의 세 표는 옮겨진 뒤 되돌아와야 한다.
+        conn.execute("CREATE SCHEMA ai; CREATE TABLE ai.document_outbox (id int)")
     assert migrate(document_db).returncode != 0
-    assert tables(document_db) == [(schema, name) for schema in ("ai", "public") for name in TABLES]
+    assert tables(document_db) == [("ai", "document_outbox")] + [("public", name) for name in TABLES]
+    assert counts(document_db) == (1, 1, 1, 1)
+
+
+def test_cli_reads_ai_tables_with_a_plain_dsn(document_db, tmp_path):
+    # 접속 문자열에 search_path가 없어도 명령이 스스로 붙여야 한다.
+    assert migrate(document_db).returncode == 0
+    Store(ai_dsn(document_db)).save(*news(), MATCHES)
+    output = tmp_path / "keys.csv"
+    assert cli(document_db, "export", str(output)).returncode == 0
+    assert output.read_text(encoding="utf-8").splitlines()[1:] == ["PUBLISHER,101,1"]
