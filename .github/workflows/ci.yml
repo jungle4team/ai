@@ -16,7 +16,15 @@ jobs:
       - run: uv sync --locked
       - run: uv run ruff check .
       - run: uv run ruff format --check .
-      - run: uv run pytest
+      # 러너에 깔린 PostgreSQL은 PATH에 없다. 워커의 저장·마이그레이션 테스트는 그 실행 파일로 임시 클러스터를 만든다.
+      - name: Run tests with a temporary PostgreSQL cluster
+        shell: bash
+        env:
+          TEST_DOCUMENT_POSTGRES: "1"
+        run: |
+          set -euo pipefail
+          initdb=$(ls /usr/lib/postgresql/*/bin/initdb | sort -V | tail -n 1)
+          PATH="${initdb%/*}:$PATH" uv run pytest -rs
       - name: Build and smoke-test the runtime image
         shell: bash
         run: |
