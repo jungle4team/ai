@@ -27,7 +27,7 @@ INITIAL = CASES["news_initial"]
 LIVE = CASES["news_live"]
 LOOKUPS = json.loads((DOCS / "stock-lookup.examples.json").read_text())
 LISTING = LOOKUPS["code_exact"]["listings"][0]
-# 사전이 이 종목을 처음 확인한 날. 이보다 앞서 발행한 문서는 확정하지 않는다.
+# 사전이 이 종목을 처음 확인한 날.
 FIRST_SEEN = date(2026, 12, 30)
 
 
@@ -55,23 +55,28 @@ def dictionary(tmp_path):
     return DictionaryStore(tmp_path / "dictionary")
 
 
-def publish(dictionary, listings=(LISTING,), aliases=()):
+def publish(dictionary, listings=(LISTING,), aliases=(), *, observed_on=FIRST_SEEN):
     content, report = build(
         [Listing(**listing) for listing in listings],
         list(aliases),
-        observed_on=FIRST_SEEN,
+        observed_on=observed_on,
         baseline=None,
         baseline_checked_on=None,
         policy=Policy(min_per_market=0),
     )
     with dictionary.writer_lock():
-        dictionary.publish(content, observed_at=f"{FIRST_SEEN}T00:00:00Z", report=report)
+        dictionary.publish(content, observed_at=f"{observed_on}T00:00:00Z", report=report)
 
 
 @pytest.mark.parametrize("corrupted", [False, True], ids=["not_ready", "corrupted"])
-def test_dictionary_outage_to_dlt_and_replay(inputs, dictionary, monkeypatch, corrupted):
+@pytest.mark.parametrize(
+    "observed_on, expected", [(FIRST_SEEN, "MATCHED"), (date(2027, 12, 28), "AMBIGUOUS")]
+)
+def test_dictionary_outage_to_dlt_and_replay(
+    inputs, dictionary, monkeypatch, corrupted, observed_on, expected
+):
     if corrupted:
-        publish(dictionary)
+        publish(dictionary, observed_on=observed_on)
         for path in (dictionary.root / "versions").glob("*.json"):
             path.write_text("{")
     waits = []
@@ -91,13 +96,13 @@ def test_dictionary_outage_to_dlt_and_replay(inputs, dictionary, monkeypatch, co
     with pytest.raises(ProcessingError):
         job.handle(record(replay=dlt), replay=True)
     assert send.call_count == 1
-    publish(dictionary)
+    publish(dictionary, observed_on=observed_on)
     job.handle(record(replay=dlt), replay=True)
     saved, raw, result, matches = store.save.call_args.args
     assert saved.model_dump() == INITIAL["collected"]
     assert raw == INITIAL["request"]["input"]
     assert result.model_dump() == INITIAL["response"]
-    assert matches[0].status == "AMBIGUOUS"
+    assert matches[0].status == expected
     assert store.save.call_args.kwargs == {"matched_by": (dictionary.open().version, MATCH_RULE)}
 
 
@@ -220,9 +225,9 @@ def test_synthetic_corpus_and_correction(worker_dsn, inputs, dictionary, monkeyp
                     assert block["text"] == expected["text"]
                     start, end = block["locator"]["start"], block["locator"]["end"]
                     assert inputs[f"{src}:{doc_id}"]["content"][start:end] == block["text"]
-        # 12/30에 발행한 뉴스는 확정하고, 사전이 확인하기 전인 12/28·29 공시는 보류한다.
+        # 12/30 뉴스와 12/28·29 종목 코드가 있는 공시 모두 확정한다.
         statuses = db.execute("SELECT status, count(*) FROM ai.document_company_matches GROUP BY status")
-        assert sorted(statuses.fetchall()) == [("AMBIGUOUS", 2), ("MATCHED", 100)]
+        assert sorted(statuses.fetchall()) == [("MATCHED", 102)]
         assert db.execute("SELECT count(*) FROM ai.document_outbox").fetchone() == (102,)
         # 뉴스만 새 규칙 버전과 후보를 찾은 사전·규칙을 남긴다.
         versions = db.execute(

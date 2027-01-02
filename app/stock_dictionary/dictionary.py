@@ -62,9 +62,9 @@ def _judge_alias(alias: AliasRecord, on: date) -> Verdict:
     return "VALID"
 
 
-def _judge_window(window: NameWindow, on: date) -> Verdict:
+def _judge_window(window: NameWindow, on: date, *, allow_earlier: bool) -> Verdict:
     if on < window.first_seen_on:
-        return "UNVERIFIED"  # 지금 이름만으로 과거를 증명하지 않는다
+        return "VALID" if allow_earlier else "UNVERIFIED"
     if window.last_seen_on is None or on <= window.last_seen_on:
         return "VALID"
     return "UNVERIFIED" if on < window.gone_on else None
@@ -90,11 +90,12 @@ class StockDictionary:
         self._records = {record.stock_id: record for record in content.stocks}
         # 검색 키 → [(stock_id, 근거, 판정에 쓸 원본)]
         self._index: dict[str, list[tuple[int, Evidence, NameWindow | AliasRecord]]] = {}
-        former = set()
+        self._first_seen = min((w.first_seen_on for r in content.stocks for w in r.names), default=None)
+        self._former: dict[int, list[AliasRecord]] = {}
         for alias in content.aliases:
             key = search_key(alias.alias)
             if alias.kind == "FORMER_NAME":
-                former.add((alias.stock_id, key))
+                self._former.setdefault(alias.stock_id, []).append(alias)
             evidence = Evidence(alias.alias, alias.kind, alias.valid_from, alias.valid_until, alias.source)
             self._add(key, alias.stock_id, evidence, alias)
         self._symbols: dict[str, list[int]] = {}
@@ -104,7 +105,9 @@ class StockDictionary:
                 key = search_key(window.name)
                 latest = position == len(record.names) - 1
                 # 검수한 옛 사명이 있으면 관측으로 추정한 구간보다 그 기록을 따른다.
-                if not latest and (record.stock_id, key) in former:
+                if not latest and any(
+                    search_key(a.alias) == key for a in self._former.get(record.stock_id, [])
+                ):
                     continue
                 self._add(key, record.stock_id, _official(window, latest=latest), window)
         self._terms = tuple(sorted(self._index))
@@ -123,6 +126,17 @@ class StockDictionary:
             found.setdefault(stock_id, []).append(evidence)
         return tuple(self._candidate(stock_id, found[stock_id]) for stock_id in sorted(found))
 
+    def _allow_earlier_name(self, record: StockRecord, key: str, on: date) -> bool:
+        first = record.names[0].first_seen_on
+        if first != self._first_seen or not 0 < (first - on).days <= 365:
+            return False
+        # 다른 옛 사명의 종료일을 모르면 현재 이름으로 바뀐 시점도 추정할 수 없다.
+        return all(
+            alias.valid_until is not None and on >= alias.valid_until
+            for alias in self._former.get(record.stock_id, [])
+            if search_key(alias.alias) != key
+        )
+
     def lookup(self, surface: str, *, on: date) -> Lookup:
         """on은 기사 발행 시각을 business_date()로 바꾼 한국 날짜다."""
         key = search_key(surface)
@@ -130,7 +144,8 @@ class StockDictionary:
         for stock_id, evidence, origin in self._index.get(key, []):
             record = self._records[stock_id]
             if isinstance(origin, NameWindow):
-                verdict = _judge_window(origin, on)
+                allow = origin is record.names[0] and self._allow_earlier_name(record, key, on)
+                verdict = _judge_window(origin, on, allow_earlier=allow)
             else:
                 verdict = _cap_delisted(_judge_alias(origin, on), record, on)
             if verdict:
@@ -143,7 +158,7 @@ class StockDictionary:
         for stock_id in self._symbols.get(symbol, []):
             names = self._records[stock_id].names
             for position, window in enumerate(names):
-                if verdict := _judge_window(window, on):
+                if verdict := _judge_window(window, on, allow_earlier=position == 0):
                     evidence = _official(window, latest=position == len(names) - 1)
                     verdicts.setdefault(stock_id, {}).setdefault(verdict, []).append(evidence)
         return self._result(symbol, symbol, on, verdicts)
