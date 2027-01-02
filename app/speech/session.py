@@ -1,6 +1,8 @@
 import asyncio
+from typing import Literal
 
 import httpx
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.common.config import Settings
@@ -31,6 +33,10 @@ INSTRUCTIONS = "\n".join(
 class VoiceSettings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
     max_session_seconds: int = 120
+    voice_access_mode: Literal["backend", "local"] = "backend"
+    voice_allowed_hosts: frozenset[str] = frozenset()
+    voice_allowed_origins: frozenset[str] = frozenset()
+    voice_backend_token: SecretStr | None = None
 
 
 def limit_seconds() -> int:
