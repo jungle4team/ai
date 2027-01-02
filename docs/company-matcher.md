@@ -29,7 +29,9 @@ matches = matcher.match(result.blocks, published_at=request.input.published_at)
 
 사전이 아직 없으면 `NotReady`, 손상됐으면 `DictionaryError`가 난다. "후보 없음"으로 저장하지 않는다. 워커는 재시도 가능한 오류로 바꿔 실패 토픽까지 보낸다. 사전 만드는 방법은 [stock-dictionary.md](stock-dictionary.md).
 
-## 규칙 (`name-match-5`)
+## 규칙 (`name-match-6`)
+
+발행일이 사전 전체의 첫 확인일보다 최대 365일 앞서도 그날 처음 관측한 종목의 첫 정식명을 인정한다. 이후 관측한 개명·신규 상장 이름은 소급하지 않는다. 검색 키가 다른 같은 종목의 검수 옛 사명이 있으면 종료일부터만 소급하며 종료일 미상은 소급하지 않는다. 별칭의 유효 기간은 [종목 사전](stock-dictionary.md)의 판정을 따른다.
 
 | 항목 | 받는다 | 받지 않는다 |
 | --- | --- | --- |
@@ -46,7 +48,7 @@ matches = matcher.match(result.blocks, published_at=request.input.published_at)
 
 - 한글 사이를 띄운 표기(`가상 에너지 솔루션`)는 그 표기를 **검수 별칭으로 등록**해야 잡힌다. #48 문서의 `fold` 예시와 달리 공백 제거만으로는 받지 않는다.
 - 후보: 한 종목으로 확인된(`SINGLE`) 언급은 별칭·정식명을 합친다. `MULTIPLE`·`UNVERIFIED`는 같은 이름끼리만 합친다. `EMPTY`는 후보를 만들지 않고 언급에만 남긴다.
-- 후보 순서는 첫 언급 순서다. 같은 입력과 사전 버전이면 결과가 같다.
+- 후보 순서는 첫 언급 순서다. 같은 입력과 사전 버전, 탐색 규칙이면 결과가 같다.
 
 ### 일반어와 같은 이름 (#76)
 
