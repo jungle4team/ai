@@ -4,17 +4,10 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 import psycopg
-from psycopg.conninfo import conninfo_to_dict, make_conninfo
 from psycopg.types.json import Jsonb
 
 from .events import NORMALIZER_VERSION, Collected, Result, normalized_event
 from .stocks import Match
-
-
-def ai_dsn(dsn: str) -> str:
-    """정제 DB 접속은 ai 스키마만 본다. 접속 문자열에 있던 다른 옵션은 남긴다."""
-    options = conninfo_to_dict(dsn).get("options", "")
-    return make_conninfo(dsn, options=f"{options} -c search_path=ai".strip())
 
 
 class Store:
@@ -25,7 +18,7 @@ class Store:
         ref = event.raw_ref
         with psycopg.connect(self.dsn, autocommit=True, connect_timeout=5) as conn:
             row = conn.execute(
-                """SELECT 1 FROM document_work
+                """SELECT 1 FROM ai.document_work
                    WHERE source = %s AND document_id = %s AND document_version = %s
                      AND stage = 'normalize' AND processor_version = %s""",
                 (ref.source, ref.document_id, ref.document_version, NORMALIZER_VERSION),
@@ -46,7 +39,7 @@ class Store:
         with psycopg.connect(self.dsn, connect_timeout=5) as conn, conn.cursor() as cur:
             # The claim only becomes a visible completion record at the commit below.
             cur.execute(
-                """INSERT INTO document_work
+                """INSERT INTO ai.document_work
                    (source, document_id, document_version, document_type, stage, processor_version)
                    VALUES (%s, %s, %s, %s, 'normalize', %s) ON CONFLICT DO NOTHING""",
                 (*key, result.normalizer_version),
@@ -55,7 +48,7 @@ class Store:
                 return False
 
             cur.execute(
-                """INSERT INTO normalized_documents
+                """INSERT INTO ai.normalized_documents
                    (source, document_id, document_version, document_type, collection_mode,
                     processing_mode, normalized_id, normalizer_version, body_hash, result)
                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
@@ -63,7 +56,7 @@ class Store:
             )
             if matches:
                 cur.executemany(
-                    """INSERT INTO document_company_matches
+                    """INSERT INTO ai.document_company_matches
                        (normalized_id, candidate_index, status, stock_id, symbol, market)
                        VALUES (%s, %s, %s, %s, %s, %s)""",
                     [
@@ -72,7 +65,7 @@ class Store:
                     ],
                 )
             cur.execute(
-                """INSERT INTO document_outbox
+                """INSERT INTO ai.document_outbox
                    (source, document_id, document_version, document_type, collection_mode,
                     processing_mode, normalized_id, event_id, event_type, payload)
                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
@@ -89,7 +82,7 @@ def export_keys(dsn: str, output: Path) -> tuple[datetime, int]:
             as_of = cur.execute("SELECT statement_timestamp()").fetchone()[0]
             with cur.copy(
                 """COPY (SELECT DISTINCT source, document_id, document_version
-                         FROM normalized_documents ORDER BY source, document_id, document_version)
+                         FROM ai.normalized_documents ORDER BY source, document_id, document_version)
                    TO STDOUT WITH (FORMAT csv, HEADER true, ENCODING 'UTF8')"""
             ) as copy:
                 for block in copy:

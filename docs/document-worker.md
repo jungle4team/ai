@@ -8,7 +8,7 @@
 
 | 변수 | 용도 |
 | --- | --- |
-| `AI_DATABASE_URL` | AI 정제 PostgreSQL. 백엔드와 같은 `stock` DB의 `ai` 스키마를 쓰며 워커가 접속에 `search_path=ai`를 붙인다. 최초 마이그레이션은 DB의 CREATE 권한과 DDL 권한이 있는 계정, 운영은 `ai` 스키마의 USAGE와 지정한 테이블 권한만 가진 계정으로 실행 |
+| `AI_DATABASE_URL` | AI 정제 PostgreSQL. 백엔드와 같은 `stock` DB를 쓴다. 워커는 테이블을 `ai.`로 부르며 접속 설정을 바꾸지 않는다. 최초 마이그레이션은 DB의 CREATE 권한, `public` 스키마의 USAGE, DDL 권한(옮길 테이블이 있으면 그 소유 권한)이 있는 계정, 운영은 `ai` 스키마의 USAGE와 지정한 테이블 권한만 가진 계정으로 실행 |
 | `CRAWLER_DATABASE_URL` | 수집기 PostgreSQL 전용 읽기 연결. `pipeline`의 USAGE, `pipeline.document_versions`의 SELECT만 부여 |
 | `DART_ARCHIVE_ROOT` | 수집기 `data/dart/`의 읽기 전용 마운트 경로. 합성 시험은 `$PWD/docs/document-pipeline-v1/dart` |
 | `STOCK_DICTIONARY_DIR` | [종목 사전](stock-dictionary.md) 저장 폴더. 저장소 밖의 폴더를 쓴다. 워커는 읽기만 한다 |

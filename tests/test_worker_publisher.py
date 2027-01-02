@@ -81,7 +81,7 @@ def test_ack_loss_then_recovery(worker_dsn, monkeypatch):
         assert not publisher.publish_next(conn, "realtime", send)
         with pytest.raises(KafkaException):
             publisher.publish_next(conn, "backfill", send)
-        assert conn.execute("SELECT published_at FROM document_outbox").fetchone() == (None,)
+        assert conn.execute("SELECT published_at FROM ai.document_outbox").fetchone() == (None,)
     with psycopg.connect(worker_dsn, autocommit=True) as conn:
         assert publisher.publish_next(conn, "backfill", send)
         assert not publisher.publish_next(conn, "backfill", send)

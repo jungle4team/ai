@@ -6,9 +6,8 @@ import sys
 from pathlib import Path
 
 import psycopg
-from psycopg.conninfo import conninfo_to_dict
 
-from app.document_worker.store import Store, ai_dsn
+from app.document_worker.store import Store
 from tests.test_worker_store import MATCHES, counts, news
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -16,11 +15,11 @@ SQL = (ROOT / "app/document_worker/001_documents.sql").read_text(encoding="utf-8
 TABLES = ("document_company_matches", "document_outbox", "document_work", "normalized_documents")
 
 
-def cli(dsn, *args):
+def cli(dsn, *args, env=None):
     return subprocess.run(
         [sys.executable, "-m", "app.document_worker", *args],
         cwd=ROOT,
-        env=os.environ | {"AI_DATABASE_URL": dsn},
+        env=os.environ | (env or {}) | {"AI_DATABASE_URL": dsn},
         capture_output=True,
     )
 
@@ -37,15 +36,15 @@ def tables(dsn):
         ).fetchall()
 
 
-def create_without_schema(dsn):
-    """스키마를 지정하지 않던 때처럼 public에 표를 만든다."""
+def create_public_tables_with_a_row(dsn):
+    """스키마를 지정하지 않던 때처럼 public에 자료가 든 표를 만든다."""
     with psycopg.connect(dsn) as conn:
-        conn.execute(SQL.split("SET search_path TO ai;")[1])
-
-
-def test_ai_dsn_keeps_other_options():
-    dsn = ai_dsn("postgresql://worker@localhost/stock?options=-c%20statement_timeout%3D5000")
-    assert conninfo_to_dict(dsn)["options"] == "-c statement_timeout=5000 -c search_path=ai"
+        conn.execute(SQL)
+    Store(dsn).save(*news(), MATCHES)
+    with psycopg.connect(dsn) as conn:
+        for name in TABLES:
+            conn.execute(f"ALTER TABLE ai.{name} SET SCHEMA public")
+        conn.execute("DROP SCHEMA ai")
 
 
 def test_migrate_creates_tables_only_in_ai(document_db):
@@ -55,29 +54,34 @@ def test_migrate_creates_tables_only_in_ai(document_db):
 
 
 def test_migrate_moves_public_tables_with_rows(document_db):
-    create_without_schema(document_db)
-    Store(document_db).save(*news(), MATCHES)
+    create_public_tables_with_a_row(document_db)
+    assert tables(document_db) == [("public", name) for name in TABLES]
     for _ in range(2):
         assert migrate(document_db).returncode == 0
     assert tables(document_db) == [("ai", name) for name in TABLES]
-    assert counts(ai_dsn(document_db)) == (1, 1, 1, 1)
+    assert counts(document_db) == (1, 1, 1, 1)
 
 
 def test_migrate_rolls_back_moved_tables_when_the_last_one_conflicts(document_db):
-    create_without_schema(document_db)
-    Store(document_db).save(*news(), MATCHES)
+    create_public_tables_with_a_row(document_db)
     with psycopg.connect(document_db) as conn:
         # 마지막에 옮기는 표만 겹친다. 앞의 세 표는 옮겨진 뒤 되돌아와야 한다.
         conn.execute("CREATE SCHEMA ai; CREATE TABLE ai.document_outbox (id int)")
     assert migrate(document_db).returncode != 0
     assert tables(document_db) == [("ai", "document_outbox")] + [("public", name) for name in TABLES]
-    assert counts(document_db) == (1, 1, 1, 1)
+    assert counts(document_db, schema="public") == (1, 1, 1, 1)
 
 
-def test_cli_reads_ai_tables_with_a_plain_dsn(document_db, tmp_path):
-    # 접속 문자열에 search_path가 없어도 명령이 스스로 붙여야 한다.
+def test_cli_reads_ai_tables_without_connection_options(document_db, tmp_path):
     assert migrate(document_db).returncode == 0
-    Store(ai_dsn(document_db)).save(*news(), MATCHES)
+    Store(document_db).save(*news(), MATCHES)
     output = tmp_path / "keys.csv"
     assert cli(document_db, "export", str(output)).returncode == 0
     assert output.read_text(encoding="utf-8").splitlines()[1:] == ["PUBLISHER,101,1"]
+
+
+def test_commands_keep_connection_settings_from_the_environment(document_db):
+    # 밖에서 건 읽기 전용은 명령이 지우면 안 된다.
+    env = {"PGOPTIONS": "-c default_transaction_read_only=on"}
+    assert cli(document_db, "migrate", env=env).returncode != 0
+    assert tables(document_db) == []
