@@ -18,9 +18,17 @@
 uv run python -m app.document_worker migrate
 ```
 
-`migrate`는 `ai` 스키마와 네 테이블을 만들고, 이미 있는 테이블에는 빠진 컬럼을 더한다. 코드를 올릴 때는 워커를 멈추고 `migrate`를 먼저 실행한다. 백엔드 Flyway는 이력 테이블 없이 비어 있지 않은 `public`을 거절하므로 `public`에는 아무것도 만들지 않는다. 스키마를 지정하지 않던 때에 `public`에 만든 테이블은 자료째 `ai`로 옮긴다. 옮기기 전에 이전 버전의 워커와 발행기를 멈춘다. 양쪽에 같은 테이블이 있으면 실패하고 아무것도 바꾸지 않는다.
+`migrate`는 `ai` 스키마와 네 테이블, View `briefing_documents_v1`을 만들고, 이미 있는 테이블에는 빠진 컬럼을 더한다. 코드를 올릴 때는 워커를 멈추고 `migrate`를 먼저 실행한다. 백엔드 Flyway는 이력 테이블 없이 비어 있지 않은 `public`을 거절하므로 `public`에는 아무것도 만들지 않는다. 스키마를 지정하지 않던 때에 `public`에 만든 테이블은 자료째 `ai`로 옮긴다. 옮기기 전에 이전 버전의 워커와 발행기를 멈춘다. 양쪽에 같은 테이블이 있으면 실패하고 아무것도 바꾸지 않는다.
 
 워커는 정제본과 함께 제목, 매체, 원문 주소, 발행일, 본문 텍스트를 저장한다([계약 5절](document-pipeline-v1/README.md#5-postgresql-저장과-재처리)). 이 컬럼이 생기기 전에 저장한 행은 비어 있다. 같은 버전을 다시 받아도 완료한 문서는 건너뛰므로 채워지지 않는다.
+
+백엔드는 View `ai.briefing_documents_v1`만 읽는다([계약 5절](document-pipeline-v1/README.md#5-postgresql-저장과-재처리)). 배포 환경에서는 백엔드 계정을 워커 계정과 따로 두고, `migrate`를 실행한 계정(`ai` 스키마의 소유자)이나 관리자 계정으로 아래 세 줄을 순서대로 실행한다. DB 소유자라도 스키마 소유자가 아니면 줄 수 없다. 첫 줄은 남은 테이블 권한을 거둔다. 테이블을 `public`에서 옮기면 예전에 준 읽기 권한이 따라오기 때문이다. 실행한 뒤에는 백엔드 계정으로 View는 조회되고 `ai.normalized_documents`는 거절되는지 확인한다. 그래도 조회되면 다른 역할이나 `PUBLIC`에서 상속받은 권한을 확인한다. 다시 `migrate`해도 권한은 남는다.
+
+```sql
+REVOKE ALL ON ALL TABLES IN SCHEMA ai FROM <백엔드 계정>;
+GRANT USAGE ON SCHEMA ai TO <백엔드 계정>;
+GRANT SELECT ON ai.briefing_documents_v1 TO <백엔드 계정>;
+```
 
 정제 DB를 읽는 다른 도구는 테이블에 `ai.`를 붙인다. 접속 문자열의 `options='-c search_path=ai'`는 도구가 접속하면서 `options`를 따로 지정하면 사라진다. 도구의 코드를 바꾸지 않으려면 읽기 계정에 `ALTER ROLE <계정> SET search_path = ai`를 설정한다.
 
