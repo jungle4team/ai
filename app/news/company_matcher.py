@@ -12,9 +12,8 @@ from threading import Lock
 from app.stock_dictionary import DictionaryStore, Lookup, StockDictionary, business_date, fold
 
 from .aho_corasick import Automaton
-from .article import normalize_news
 from .common import NormalizationError
-from .schemas import Candidate, NewsParagraph, NewsRequest, NewsResponse
+from .schemas import Candidate, NewsParagraph
 
 # 아래 경계·공백·겹침 규칙을 바꾸면 이 값을 올린다. 같은 사전이라도 결과가 달라진다.
 MATCH_RULE = "name-match-4"
@@ -215,10 +214,3 @@ class MatcherCache:
                 while len(self._matchers) > CACHED_MATCHERS:
                     del self._matchers[next(iter(self._matchers))]
             return matcher
-
-
-def match_news(request: NewsRequest, matchers: MatcherCache) -> tuple[NewsResponse, CompanyMatches]:
-    """기존 정제 결과(norm-1, 접미사 후보 포함)를 그대로 두고 사전 후보를 함께 돌려준다."""
-    matcher = matchers.open()
-    result = normalize_news(request)
-    return result, matcher.match(result.blocks, published_at=request.input.published_at)

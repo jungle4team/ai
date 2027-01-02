@@ -10,9 +10,11 @@ from tests.document_samples import CASES, send
 @pytest.mark.parametrize("key", ["news_live", "news_initial"])
 def test_news_contract(key):
     case = CASES[key]
+    # 예시의 기업 후보는 워커가 종목 사전으로 채운 것이다. 정제 함수만 부르면 비어 있다.
+    expected = case["response"] | {"company_candidates": []}
     result = normalize_news(NewsRequest.model_validate(case["request"]))
-    assert result.model_dump(mode="json") == case["response"]
-    assert send(case["request"]) == case["response"]
+    assert result.model_dump(mode="json") == expected
+    assert send(case["request"]) == expected
 
 
 def news(content, *, publisher=None):
@@ -40,7 +42,6 @@ def test_literal_titles_and_html_in_the_same_article():
     for block, original in [(first, title), (second, raw)]:
         loc = block["locator"]
         assert content[loc["start"] : loc["end"]] == original
-    assert [(c["name"], c["block_index"]) for c in result["company_candidates"]] == [("가상전자", 1)]
     escaped = content.replace("<ABC, 기업의 미래>", "&lt;ABC, 기업의 미래&gt;")
     assert result["body_hash"] == send(news(escaped))["body_hash"]
     assert result["body_hash"] != send(news(content.replace("ABC", "XYZ")))["body_hash"]
@@ -202,7 +203,6 @@ def test_photo_contact_between_paragraphs_keeps_date_and_following_evidence():
     assert first["locator"] == {"start": 0, "end": len(caption)}
     assert second["text"] == last
     assert second["locator"] == {"start": content.index(last), "end": content.index(last) + len(last)}
-    assert result["company_candidates"][0]["block_index"] == 1
     assert result["body_hash"] == send(news(f"{caption}\n{last}"))["body_hash"]
 
 
@@ -243,7 +243,6 @@ def test_kbs_tip_and_reactions_only_at_end(reactions):
     result = check_response(news(content, publisher="KBS"))
     expected = send(news(body))
     assert result["body_hash"] == expected["body_hash"]
-    assert result["company_candidates"] == expected["company_candidates"]
     assert [block["text"] for block in result["blocks"]] == body.splitlines()
     for block in result["blocks"]:
         loc = block["locator"]
@@ -287,7 +286,6 @@ def test_related_list_between_paragraphs():
     result = send(news(content))
     assert [block["text"] for block in result["blocks"]] == [start, end]
     assert result["blocks"][1]["locator"] == {"start": content.index(end), "end": len(content)}
-    assert [(c["name"], c["block_index"]) for c in result["company_candidates"]] == [("가상전자", 1)]
     assert result["body_hash"] == send(news(f"{start}\n{end}"))["body_hash"]
 
 
