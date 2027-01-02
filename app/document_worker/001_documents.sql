@@ -31,6 +31,11 @@ ALTER TABLE normalized_documents
     ADD COLUMN IF NOT EXISTS published_at timestamptz,
     ADD COLUMN IF NOT EXISTS body_text text;
 
+-- 뉴스 기업 후보를 찾은 사전 버전과 규칙. 둘 중 하나가 바뀌면 재처리할 문서를 여기서 고른다. 공시는 비운다.
+ALTER TABLE normalized_documents
+    ADD COLUMN IF NOT EXISTS dictionary_version text,
+    ADD COLUMN IF NOT EXISTS match_rule text;
+
 CREATE TABLE IF NOT EXISTS document_company_matches (
     normalized_id uuid NOT NULL REFERENCES normalized_documents,
     candidate_index integer NOT NULL CHECK (candidate_index >= 0),

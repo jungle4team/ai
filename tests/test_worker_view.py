@@ -94,10 +94,10 @@ def test_one_row_for_the_latest_version_and_its_latest_normalization(worker_dsn)
 def test_same_id_from_another_source_is_another_document(worker_dsn):
     store = Store(worker_dsn)
     assert store.save(*news(2), MATCHES)
-    event, raw, _ = news()
+    event, raw, result = news()
     event.raw_ref.source = "NAVER"
     event.event_id = str(uuid4())
-    assert store.save(event, raw, normalize(event, raw), MATCHES)
+    assert store.save(event, raw, result, MATCHES)
     rows = [(row["source"], row["document_id"], row["document_version"]) for row in view(worker_dsn)]
     assert rows == [("NAVER", "101", 1), ("PUBLISHER", "101", 2)]
 
@@ -106,11 +106,11 @@ def test_other_documents_and_old_versions_stay_apart(worker_dsn):
     store = Store(worker_dsn)
     assert store.save(*news(1), MATCHES)
     assert store.save(*news(2), [Match(0, "NOT_FOUND")])  # 새 버전에서는 종목이 빠졌다.
-    event, raw, _ = news()
+    event, raw, result = news()
     event.raw_ref.document_id = "102"
     event.event_id = str(uuid4())
     samsung = [Match(0, "MATCHED", 102, "005930", "KOSPI")]
-    assert store.save(event, raw, normalize(event, raw), samsung)
+    assert store.save(event, raw, result, samsung)
     rows = [(row["document_id"], row["document_version"], row["symbols"]) for row in view(worker_dsn)]
     assert rows == [("101", 2, []), ("102", 1, ["005930"])]
 

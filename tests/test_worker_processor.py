@@ -15,8 +15,9 @@ from app.document_worker.events import Collected, ProcessingError
 from app.document_worker.processor import Processor
 from app.document_worker.stocks import StockLookup
 from app.document_worker.store import Store
+from app.news.company_matcher import MATCH_RULE
 from app.stock_dictionary import DictionaryStore
-from app.stock_dictionary.build import Policy, build
+from app.stock_dictionary.build import Policy, ReviewedAlias, build
 from app.stock_dictionary.source import Listing
 
 DOCS = Path("docs/document-pipeline-v1")
@@ -54,10 +55,10 @@ def dictionary(tmp_path):
     return DictionaryStore(tmp_path / "dictionary")
 
 
-def publish(dictionary):
+def publish(dictionary, listings=(LISTING,), aliases=()):
     content, report = build(
-        [Listing(**LISTING)],
-        [],
+        [Listing(**listing) for listing in listings],
+        list(aliases),
         observed_on=FIRST_SEEN,
         baseline=None,
         baseline_checked_on=None,
@@ -97,6 +98,7 @@ def test_dictionary_outage_to_dlt_and_replay(inputs, dictionary, monkeypatch, co
     assert raw == INITIAL["request"]["input"]
     assert result.model_dump() == INITIAL["response"]
     assert matches[0].status == "AMBIGUOUS"
+    assert store.save.call_args.kwargs == {"matched_by": (dictionary.open().version, MATCH_RULE)}
 
 
 @pytest.mark.parametrize(
@@ -160,7 +162,7 @@ def test_backlog_cannot_take_realtime_capacity(inputs, dictionary):
     publish(dictionary)
     slow, release = Event(), Event()
 
-    def blocked(candidates, *, on):
+    def blocked(candidates, *, on, dictionary):
         slow.set()
         assert release.wait(timeout=5)
         return []
@@ -169,7 +171,7 @@ def test_backlog_cannot_take_realtime_capacity(inputs, dictionary):
         store = Mock()
         store.completed.return_value = False
         store.save.return_value = True
-        old = Processor("", store, Mock(match=blocked), Mock())
+        old = Processor("", store, Mock(match=blocked, matcher=StockLookup(dictionary).matcher), Mock())
         new = Processor("", store, StockLookup(dictionary), Mock())
         waiting = [history.submit(old.handle, record()) for _ in range(4)]
         try:
@@ -222,6 +224,44 @@ def test_synthetic_corpus_and_correction(worker_dsn, inputs, dictionary, monkeyp
         statuses = db.execute("SELECT status, count(*) FROM ai.document_company_matches GROUP BY status")
         assert sorted(statuses.fetchall()) == [("AMBIGUOUS", 2), ("MATCHED", 100)]
         assert db.execute("SELECT count(*) FROM ai.document_outbox").fetchone() == (102,)
+        # 뉴스만 새 규칙 버전과 후보를 찾은 사전·규칙을 남긴다.
+        versions = db.execute(
+            """SELECT document_type, normalizer_version, dictionary_version, match_rule, count(*)
+               FROM ai.normalized_documents GROUP BY 1, 2, 3, 4 ORDER BY 1"""
+        ).fetchall()
+        assert versions == [
+            ("DISCLOSURE", "norm-1", None, None, 2),
+            ("NEWS", "norm-2", dictionary.open().version, MATCH_RULE, 100),
+        ]
+
+
+def test_worker_matches_names_and_aliases_in_the_dictionary(worker_dsn, inputs, dictionary):
+    names = [("000660", "SK하이닉스"), ("034730", "SK"), ("373220", "LG에너지솔루션")]
+    listings = [
+        {"id": number, "symbol": symbol, "name": name, "market": "KOSPI", "stockType": "COMMON"}
+        for number, (symbol, name) in enumerate(names, start=1)
+    ]
+    alias = ReviewedAlias(
+        alias="LG엔솔",
+        stock_id=3,
+        kind="ALIAS",
+        valid_from=date(2026, 1, 1),
+        valid_until=None,
+        source="synthetic-review",
+        reviewed=True,
+    )
+    publish(dictionary, listings, [alias])
+    # 접미사 규칙이 놓치던 이름·별칭이고, 반대로 "첨단산업"처럼 사전에 없는 말은 후보가 아니다.
+    content = "<p>SK 하이닉스인가를 두고 첨단산업 업계와 LG엔솔이 협의했다.</p>"
+    inputs[LIVE["key"]] = LIVE["request"]["input"] | {"content": content}
+    Processor("", Store(worker_dsn), StockLookup(dictionary), pytest.fail, pytest.fail).handle(record(LIVE))
+    with psycopg.connect(worker_dsn) as db:
+        rows = db.execute(
+            """SELECT d.result -> 'company_candidates' -> m.candidate_index ->> 'name', m.status, m.symbol
+               FROM ai.document_company_matches m JOIN ai.normalized_documents d USING (normalized_id)
+               ORDER BY m.candidate_index"""
+        ).fetchall()
+    assert rows == [("SK 하이닉스", "MATCHED", "000660"), ("LG엔솔", "MATCHED", "373220")]
 
 
 @pytest.mark.parametrize(

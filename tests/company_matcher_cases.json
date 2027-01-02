@@ -186,7 +186,6 @@
         }
       ],
       "body_hash": "718e09c9365449ee6debdad6abbc78bf855425ea23702a5cf7b9a5568c95e0be",
-      "baseline_candidate_names": [],
       "expected_mentions": [
         {
           "block_index": 0,
@@ -233,9 +232,6 @@
         }
       ],
       "body_hash": "0c4767f27371fc12a2826866a685e3625222a902f8a136926bcc6baaaa5c3439",
-      "baseline_candidate_names": [
-        "F홀딩스"
-      ],
       "expected_mentions": [
         {
           "block_index": 0,
@@ -282,7 +278,6 @@
         }
       ],
       "body_hash": "290448d16d2cbcefd6e887bfc2a44fc1ec066e09dd64ae283b81dc92b9b9e27e",
-      "baseline_candidate_names": [],
       "expected_mentions": [
         {
           "block_index": 0,
@@ -329,7 +324,6 @@
         }
       ],
       "body_hash": "51ae3765229f9b88e0318997b4342a68b993df7249b33d279f69e35f5721d2e4",
-      "baseline_candidate_names": [],
       "expected_mentions": [
         {
           "block_index": 0,
@@ -365,9 +359,6 @@
         }
       ],
       "body_hash": "b8fd746e1a0503a39da1a7da328ac668fda366f6c59e004fbc32a3fa6626efc7",
-      "baseline_candidate_names": [
-        "가상전자"
-      ],
       "expected_mentions": [
         {
           "block_index": 0,
@@ -414,7 +405,6 @@
         }
       ],
       "body_hash": "e5c503dab8276d3cc94a41044602688641e6640eeac88ca4440829e17d28fd40",
-      "baseline_candidate_names": [],
       "expected_mentions": [
         {
           "block_index": 0,
@@ -460,7 +450,6 @@
         }
       ],
       "body_hash": "17e39c136fdee4e10e5550db9550cbca0df6fffaa953e41656cf365bf8fad44c",
-      "baseline_candidate_names": [],
       "expected_mentions": [
         {
           "block_index": 0,
@@ -516,7 +505,6 @@
         }
       ],
       "body_hash": "388223641efcf4dafc02d0f711b6791390f9b89aa6fa222acf694efe9cee3551",
-      "baseline_candidate_names": [],
       "expected_mentions": []
     },
     {
@@ -540,7 +528,6 @@
         }
       ],
       "body_hash": "76d850a08c2b9b9ff3dc27acc4944bd88ceb34fc213fb2fa6469cfdcd5933e0f",
-      "baseline_candidate_names": [],
       "expected_mentions": []
     },
     {
@@ -564,7 +551,6 @@
         }
       ],
       "body_hash": "92a90b297d3108fb3abced1534ab5447bdaa0ebdc45b88c81e68bbb920e9a323",
-      "baseline_candidate_names": [],
       "expected_mentions": []
     },
     {
@@ -588,7 +574,6 @@
         }
       ],
       "body_hash": "87236b1b72c881475dc53d9c0d89efdea53fdc7bbab055b79ddd40c88e584ded",
-      "baseline_candidate_names": [],
       "expected_mentions": [
         {
           "block_index": 0,
@@ -624,7 +609,6 @@
         }
       ],
       "body_hash": "d435c30a3a7cdba7155ce8e43f872f471eb4ca5f6334efa668c4ef720a355614",
-      "baseline_candidate_names": [],
       "expected_mentions": [
         {
           "block_index": 0,

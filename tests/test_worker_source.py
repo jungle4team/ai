@@ -23,7 +23,10 @@ def test_crawler_to_normalized(monkeypatch, name):
     event = Collected.model_validate(case["collected"])
     assert event.key == case["key"]
     result = normalize(event, case["request"]["input"])
-    assert result.model_dump() == case["response"]
+    expected = case["response"]
+    if event.raw_ref.document_type == "NEWS":
+        expected = expected | {"company_candidates": []}  # processor가 종목 사전으로 채운다
+    assert result.model_dump() == expected
     payload = normalized_event(event, result)
     assert UUID(payload["event_id"]) != UUID(event.event_id)
     assert UUID(payload["normalized_id"]) != UUID(payload["event_id"])

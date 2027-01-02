@@ -8,11 +8,10 @@ from pathlib import Path
 import httpx
 import pytest
 
-from app.news import company_compare
 from app.news.aho_corasick import Automaton
 from app.news.article import normalize_news
 from app.news.common import NormalizationError
-from app.news.company_matcher import MATCH_RULE, CompanyMatcher, MatcherCache, match_news
+from app.news.company_matcher import MATCH_RULE, CompanyMatcher, MatcherCache
 from app.news.schemas import NewsRequest
 from app.stock_dictionary import DictionaryError, DictionaryStore, NotReady
 from app.stock_dictionary.build import Policy
@@ -84,6 +83,13 @@ def article(content: str) -> NewsRequest:
     return news({"raw_input": raw})
 
 
+def match_news(request: NewsRequest, matchers: MatcherCache):
+    """워커와 같은 순서: 사전 버전을 고정하고, 정제한 문단에서 찾는다."""
+    matcher = matchers.open()
+    result = normalize_news(request)
+    return result, matcher.match(result.blocks, published_at=request.input.published_at)
+
+
 def found(mention) -> dict:
     return {
         "block_index": mention.block_index,
@@ -119,10 +125,10 @@ def test_synthetic_case(matchers, name):
     case = CASES[name]
     result, matches = match_news(news(case), matchers)
 
-    # 기존 정제 결과는 그대로다.
+    # 탐색은 정제 결과를 바꾸지 않는다.
     assert [b.model_dump() for b in result.blocks] == case["expected_blocks"]
     assert result.body_hash == case["body_hash"]
-    assert [c.name for c in result.company_candidates] == case["baseline_candidate_names"]
+    assert result.company_candidates == []
     assert result.normalizer_version == news(case).normalizer_version
 
     assert [found(m) for m in matches.mentions] == case["expected_mentions"]
@@ -247,37 +253,21 @@ def test_expired_longer_name_does_not_hide_a_current_shorter_one(tmp_path):
     assert [c.name for c in matches.candidates] == ["현대차"]
 
 
-def test_date_outside_korean_calendar_fails_only_that_article(tmp_path, capsys, monkeypatch):
+def test_date_outside_korean_calendar_is_invalid_input(tmp_path):
     publish(tmp_path)
-    good = CASES["각각 등장한 두 종목"]["raw_input"]
-    bad = {**good, "published_at": "9999-12-31T15:00:00Z"}
+    bad = {**CASES["각각 등장한 두 종목"]["raw_input"], "published_at": "9999-12-31T15:00:00Z"}
     with pytest.raises(NormalizationError):
         match_news(news({"raw_input": bad}), MatcherCache(DictionaryStore(tmp_path / "store")))
-    lines = [json.dumps(raw, ensure_ascii=False) + "\n" for raw in (good, bad, good)]
-    monkeypatch.setattr("sys.stdin", lines)
-
-    assert company_compare.main(["--store", str(tmp_path / "store"), "--jsonl"]) == 0
-
-    report = json.loads(capsys.readouterr().out)
-    assert report["articles"] == 2
-    assert report["failed"] == {"INVALID_INPUT": 1}
 
 
 def test_ending_after_a_longer_name_does_not_leave_only_its_prefix(tmp_path):
     assert surfaces(matcher_for(tmp_path, NAMES), "공급사는 SK 하이닉스라고만 밝혔다.") == ["SK 하이닉스"]
 
 
-def test_too_deeply_nested_line_fails_only_that_article(tmp_path, capsys, monkeypatch):
-    publish(tmp_path)
-    good = json.dumps(CASES["각각 등장한 두 종목"]["raw_input"], ensure_ascii=False) + "\n"
-    deep = '{"content":' + "[" * 10000 + "]" * 10000 + "}\n"
-    monkeypatch.setattr("sys.stdin", [good, deep, good])
-
-    assert company_compare.main(["--store", str(tmp_path / "store"), "--jsonl"]) == 0
-
-    report = json.loads(capsys.readouterr().out)
-    assert report["articles"] == 2
-    assert report["failed"] == {"INVALID_INPUT": 1}
+@pytest.mark.parametrize("tail", ["인가를", "인가는", "인가가", "인가요", "인가에도"])
+@pytest.mark.parametrize("name", ["SK 하이닉스", "SK하이닉스"])
+def test_particles_after_inga_keep_the_whole_name(tmp_path, name, tail):
+    assert surfaces(matcher_for(tmp_path, NAMES), f"{name}{tail} 확인했다.") == [name]
 
 
 @pytest.mark.parametrize(
@@ -391,42 +381,3 @@ def test_failed_refresh_keeps_using_the_previous_version(tmp_path, matchers):
     with pytest.raises(DictionaryError):
         publish(tmp_path, aliases=[alias("가", 102)])  # 한 글자 별칭은 갱신이 거부한다
     assert matchers.open() is before
-
-
-# 대조 실행 ---------------------------------------------------------------
-
-
-def test_compare_one_article(tmp_path, capsys):
-    publish(tmp_path)
-    case = CASES["각각 등장한 두 종목"]
-    path = tmp_path / "request.json"
-    path.write_text(news(case).model_dump_json(), encoding="utf-8")
-
-    assert company_compare.main(["--store", str(tmp_path / "store"), str(path)]) == 0
-
-    output = json.loads(capsys.readouterr().out)
-    assert [c["name"] for c in output["baseline_candidates"]] == ["가상전자"]
-    assert [c["name"] for c in output["candidates"]] == ["가상전자", "가상전자우"]
-    assert output["mentions"][1]["stocks"][0]["stock_id"] == 109
-
-
-def test_compare_many_articles_reports_counts_without_article_text(tmp_path, capsys, monkeypatch):
-    publish(tmp_path)
-    lines = [json.dumps(case["raw_input"], ensure_ascii=False) + "\n" for case in FIXTURE["cases"]]
-    monkeypatch.setattr("sys.stdin", [*lines, "{}\n"])
-
-    assert company_compare.main(["--store", str(tmp_path / "store"), "--jsonl"]) == 0
-
-    out = capsys.readouterr().out
-    report = json.loads(out)
-    assert report["articles"] == len(lines)
-    assert report["failed"] == {"INVALID_INPUT": 1}
-    assert report["counts"]["matcher_mentions"] == sum(len(c["expected_mentions"]) for c in FIXTURE["cases"])
-    assert "실적을 발표했다" not in out
-
-
-def test_compare_without_dictionary_fails(tmp_path, capsys):
-    path = tmp_path / "request.json"
-    path.write_text(news(CASES["기업 없음"]).model_dump_json(), encoding="utf-8")
-    assert company_compare.main(["--store", str(tmp_path / "empty"), str(path)]) == 1
-    assert json.loads(capsys.readouterr().err) == {"error": "NOT_READY"}

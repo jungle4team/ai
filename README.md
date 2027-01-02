@@ -263,13 +263,13 @@ stock_name과 frame이 null이면 기존 값을 유지한다. clear_all을 먼�
 
 [공통 계약 4절](docs/document-pipeline-v1/README.md)에 따라 문서 한 버전을 정제한다.
 [AI 워커](https://github.com/jungle4team/ai/issues/26)는 정제 함수를 직접 호출하고 Kafka 소비,
-`GET /api/stocks`를 통한 후보 대조, 저장과 재시도를 담당한다. 정제 함수는 외부 모델을 호출하지 않는다.
+[종목 사전](docs/stock-dictionary.md)을 통한 [기업 후보 탐색](docs/company-matcher.md)과 종목 대조, 저장과 재시도를 담당한다. 정제 함수는 외부 모델을 호출하지 않는다.
 
 ### 공통 검증
 
 [DTO](app/news/schemas.py)는 원본 `content`의 공백을 보존한다. 정제 후에는 [공통 규칙](app/news/common.py)으로
 문단과 표를 직렬화해 본문 해시를 계산한다. 같은 해시를 가진 문서도 출처와 근거 위치는 개별적으로 관리한다.
-현재 규칙은 `norm-1`이고 응답에는 요청의 `schema_version`, `request_id`, `raw_ref`, `normalizer_version`을 유지한다.
+현재 규칙은 뉴스 `norm-2`, 공시 `norm-1`이고 응답에는 요청의 `schema_version`, `request_id`, `raw_ref`, `normalizer_version`을 유지한다.
 
 [호환용 라우터](app/news/router.py)는 `POST /internal/v1/documents/normalize`에 요청 JSON 한 건을 받는다.
 잘못된 입력과 영구 오류는 422, 일시 장애는 503이다. 요청 ID가 없거나 UUID 형식이 잘못된 경우에만
@@ -294,7 +294,8 @@ check_document() {
   jq -c --arg k "$1" '.[$k].request' "$samples" |
     curl -fsS -H 'Content-Type: application/json' --data-binary @- \
       http://127.0.0.1:18080/internal/v1/documents/normalize |
-    jq -e --arg k "$1" --slurpfile cases "$samples" '. == $cases[0][$k].response'
+    jq -e --arg k "$1" --slurpfile cases "$samples" \
+      '. == ($cases[0][$k].response | if .disclosure == null then .company_candidates = [] else . end)'
 }
 ```
 
@@ -302,7 +303,8 @@ check_document() {
 
 [normalize_news](app/news/article.py)는 수집기가 저장한 본문에서 문단별 코드 포인트 위치를 먼저 추적한다.
 `content[start:end]`에 인라인 태그와 엔티티가 포함될 수 있다. Java에서는 `offsetByCodePoints`로 변환한다.
-기업명 접미사를 사용하는 규칙은 누락과 오탐이 가능하다. 기업 후보의 종목은 확정하지 않는다.
+뉴스의 `company_candidates`는 정제 함수와 HTTP 응답에서 빈 배열이다. 후보를 찾으려면 종목 사전이 필요해
+AI 워커가 [기업 후보 탐색](docs/company-matcher.md)으로 채운다. 예시 파일의 뉴스 후보는 워커가 저장하는 값이다.
 
 원문을 미리 치환하지 않고 여는 태그의 이름과 속성 구문, 닫는 꺾쇠를 확인한다.
 `<Head First Java>` 같은 작품명과 `PER<PBR` 같은 비교식은 뒤 문단까지 보존한다.
@@ -312,7 +314,7 @@ check_document() {
 
 기자 서명과 저작권 안내를 정리한 뒤 매체명과 문구가 일치하는 말미의 제보·구독·반응 안내를 제외한다.
 스포츠서울 추천 버튼 직전과 연합뉴스TV 사진 설명의 날짜 뒤에 붙은 기자 이메일을 지울 때는
-원문 범위의 끝도 조정한다. 남긴 문단 순서로 기업 후보와 본문 해시를 계산한다.
+원문 범위의 끝도 조정한다. 남긴 문단 순서로 본문 해시를 계산한다.
 수집 시 누락된 문단이나 다른 기사 목록의 혼입은 수집기에서 처리한다.
 
 한글이 없는 본문에서 매체명의 UTF-8 바이트를 잘못 해석한 흔적이 확인되면 `UNSUPPORTED_FORMAT`으로
@@ -329,7 +331,7 @@ cases = json.loads(Path("docs/document-pipeline-v1/examples.json").read_text(enc
 for key in ("news_live", "news_initial"):
     case = cases[key]
     result = normalize_news(NewsRequest.model_validate(case["request"]))
-    assert result.model_dump(mode="json") == case["response"], key
+    assert result.model_dump(mode="json") == case["response"] | {"company_candidates": []}, key
     print(key, "OK")
 PY
 check_document news_live

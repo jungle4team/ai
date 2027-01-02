@@ -15,6 +15,7 @@ from app.document_worker.events import Collected
 from app.document_worker.source import normalize
 from app.document_worker.stocks import Match
 from app.document_worker.store import Store, export_keys
+from app.news.schemas import Candidate
 
 ROOT = Path(__file__).resolve().parents[1] / "docs/document-pipeline-v1"
 CASES = json.loads((ROOT / "examples.json").read_text(encoding="utf-8"))
@@ -28,7 +29,9 @@ def news(version=1):
     if version != 1:
         event.event_id = str(uuid4())
     raw = case["request"]["input"]
-    return event, raw, normalize(event, raw)
+    result = normalize(event, raw)
+    result.company_candidates = [Candidate(**c) for c in case["response"]["company_candidates"]]
+    return event, raw, result
 
 
 def counts(dsn, schema="ai"):
@@ -76,6 +79,10 @@ def test_empty_and_multiple_candidates(worker_dsn):
     raw = CASES["news_live"]["request"]["input"]
     assert store.save(first, raw, normalize(first, raw | {"content": "투자 계약이 없다."}), [])
     result = normalize(second, raw | {"content": "가상전자와 가상화학은 계약하지 않았다."})
+    result.company_candidates = [
+        Candidate(name=name, corp_code=None, stock_code=None, block_index=0)
+        for name in ("가상전자", "가상화학")
+    ]
     matches = [*MATCHES, Match(1, "NOT_FOUND")]
     assert store.save(second, raw, result, matches)
     assert not store.save(second, raw, result, matches)

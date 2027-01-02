@@ -3,7 +3,7 @@ from html import unescape
 from html.parser import HTMLParser
 
 from .common import NormalizationError, body_hash, clean
-from .schemas import Candidate, NewsParagraph, NewsRequest, NewsResponse, Offset
+from .schemas import NewsParagraph, NewsRequest, NewsResponse, Offset
 
 BOUNDARY = {"p", "div", "br", "article", "section", "li", "h1", "h2", "h3", "blockquote"}
 VOID = set("area base br col embed hr img input link meta param source track wbr".split())
@@ -100,10 +100,6 @@ CREDIT = re.compile(
     rf"(?:\s*{EMAIL})?(?:$|\s*[=:]\s*)"
 )
 FOOTER = re.compile(rf"^(?:광고|\[광고\].*|AD)$|^{COPYRIGHT}", re.I)
-COMPANY = re.compile(
-    r"(?<!\w)([가-힣A-Za-z0-9]+(?:전자|산업|건설|화학|바이오|금융|제약|테크|에너지|반도체|자동차|"
-    r"홀딩스|은행|증권|통신|시스템즈))(?=$|[^\w]|은|는|이|가|과|와|의|에|를|을)"
-)
 
 
 class ArticleParser(HTMLParser):
@@ -341,16 +337,11 @@ def normalize_news(request: NewsRequest) -> NewsResponse:
         raise NormalizationError("UNSUPPORTED_FORMAT")
     blocks = ArticleParser(content).parse()
     trim_controls(blocks, request.input.publisher, content)
-    candidates = {}
-    for index, block in enumerate(blocks):
-        for name in COMPANY.findall(block.text):
-            candidates.setdefault(
-                name, Candidate(name=name, corp_code=None, stock_code=None, block_index=index)
-            )
+    # 기업 후보는 종목 사전이 필요해 워커가 채운다(company_matcher).
     return NewsResponse(
         **request.model_dump(exclude={"input"}),
         blocks=blocks,
         body_hash=body_hash(blocks),
-        company_candidates=list(candidates.values()),
+        company_candidates=[],
         disclosure=None,
     )

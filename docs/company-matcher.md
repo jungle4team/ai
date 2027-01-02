@@ -1,11 +1,11 @@
 # 뉴스 기업 후보 탐색 (#49)
 
 정제 문단에서 **어떤 기업명이 어디에 쓰였는지** 찾는다. 어느 종목인지 확정하거나 기사와의 관련성을 판정하지 않는다(#50).
-기존 정제 경로(`norm-1`, 접미사 규칙)는 그대로이고, 이 탐색은 아직 워커에 연결하지 않았다.
+[AI 워커](document-worker.md)가 뉴스의 `company_candidates`를 이 탐색으로 채운다(`norm-2`). 접미사 정규식 규칙(`norm-1`)은 없앴다.
 
 ```text
-문서 시작: MatcherCache.open()      사전 한 버전과 그 버전의 탐색기를 고정
-  normalize_news()                 기존 정제. 문단·본문 해시·원문 위치는 바뀌지 않는다
+normalize_news()                   정제. 문단·본문 해시·원문 위치는 탐색이 바꾸지 않는다
+MatcherCache.open()                사전 한 버전과 그 버전의 탐색기를 고정. 종목 대조도 이 사전을 쓴다
   문단마다
     fold()                         공백 제거, 영문 대문자
     Aho-Corasick                   겹치는 것까지 모두 찾기
@@ -17,34 +17,29 @@
 ## 사용
 
 ```python
-from app.news.company_matcher import MatcherCache, match_news
+from app.news.company_matcher import MatcherCache
 from app.stock_dictionary import DictionaryStore
 
 matchers = MatcherCache(DictionaryStore(directory))  # 워커에 하나
-result, matches = match_news(request, matchers)  # result는 기존 norm-1 응답 그대로
+matcher = matchers.open()  # 문서마다 한 번
+# result는 normalize_news의 응답
+matches = matcher.match(result.blocks, published_at=request.input.published_at)
 ```
 
-사전이 아직 없으면 `NotReady`, 손상됐으면 `DictionaryError`가 난다. "후보 없음"으로 저장하지 않는다.
+사전이 아직 없으면 `NotReady`, 손상됐으면 `DictionaryError`가 난다. "후보 없음"으로 저장하지 않는다. 워커는 재시도 가능한 오류로 바꿔 실패 토픽까지 보낸다. 사전 만드는 방법은 [stock-dictionary.md](stock-dictionary.md).
 
-```sh
-export STOCK_DICTIONARY_DIR=<사전 폴더>   # 만드는 방법: docs/stock-dictionary.md
-uv run python -m app.news.company_compare <v1 요청.json>      # 한 건: 기존 후보와 새 후보
-uv run python -m app.news.company_compare --jsonl < 기사.jsonl  # 여러 건: 건수·지연·이름 목록
-```
-
-`--jsonl`의 각 줄은 v1 뉴스 `input`(`title`, `publisher`, `url`, `published_at`, `content`)이다. 결과에는 이름과 수치만 남고 본문은 남지 않는다.
-
-## 규칙 (`name-match-3`)
+## 규칙 (`name-match-4`)
 
 | 항목 | 받는다 | 받지 않는다 |
 | --- | --- | --- |
 | 앞 경계 | 공백·기호·한자 뒤 (`美현대차`) | 한글·영문·숫자 뒤, `&`로 이어진 곳 |
-| 뒤 경계 | `측·발·향·지주`, 조사와 "이다" 활용 4개까지 순서 없이, 끝에 `도`나 `인(만큼·가)` (`현대차라고만`, `현대차였다고`) | 그 밖의 한글·영문·숫자 (`가상전자기기`, `현대차그룹`), `도`·`인` 뒤에 이어지는 것 (`현대차인도`, `가상전자도서`) |
+| 뒤 경계 | `측·발·향·지주`, 조사와 "이다" 활용 4개까지 순서 없이, 끝에 `도`나 `인(만큼)`, 또는 `인가`와 그 뒤 조사 (`현대차라고만`, `현대차였다고`, `현대차인가를`) | 그 밖의 한글·영문·숫자 (`가상전자기기`, `현대차그룹`), `도`·`인` 뒤에 이어지는 것 (`현대차인도`, `가상전자도서`) |
 | 띄어쓰기 | 등록 표기에 공백이 있는 자리(`CJ ENM`), 한글↔영문·숫자 (`sk 하이닉스`) | 한글끼리 (`미래 산업`), 영문끼리 (`s K`) |
 | 겹침 | 발행일에 후보가 있는 이름 먼저, 그 안에서 먼저 시작한 것, 같으면 긴 것 | 겹치는 나머지 |
 | 길이 | 두 글자 이상 | 한 글자 정식명 (`원`) |
 
 - `name-match-1`과 뒤 경계를 대조했다(2027-01-02, 로컬 기사 10,624건, 공시 상장사명 3,092개). 20,956곳 중 10곳을 더 거르고 새로 받는 곳은 없다. 거른 곳은 `도서`, `인도`, `동양인`, `링크드인`처럼 다른 낱말이었다.
+- `name-match-4`는 `인가` 뒤의 조사를 받는다. 이전에는 `SK 하이닉스인가를`에서 긴 이름이 경계에 걸려 다른 종목인 `SK`가 남았다. `name-match-3`과의 언급 수 차이는 재지 않았다.
 - 조사 순서는 따지지 않으므로 `아스트라와`처럼 이름 뒤 글자가 조사처럼 보이는 낱말은 잡힐 수 있다. 후보 단계에서는 놓치지 않는 쪽을 택하고 관련성 판정(#50)에서 거른다.
 
 - 한글 사이를 띄운 표기(`가상 에너지 솔루션`)는 그 표기를 **검수 별칭으로 등록**해야 잡힌다. #48 문서의 `fold` 예시와 달리 공백 제거만으로는 받지 않는다.
@@ -64,20 +59,28 @@ uv run python -m app.news.company_compare --jsonl < 기사.jsonl  # 여러 건: 
 
 위치는 **정제 문단** 기준이다. 원문 HTML 위치는 `blocks[i].locator`의 문단 범위까지만 제공한다. 태그·엔티티 때문에 `locator.start + start`는 원문 속 이름 위치가 아니다.
 
-- **#37 · #50 대조**: 별칭(`LG엔솔`)을 그대로 검색하면 `NOT_FOUND`다. `lookup`의 `canonical_name`으로 조회하고 원문 근거는 `surface`를 유지한다. `stock_code`를 채우면 #37이 이름 불일치를 `AMBIGUOUS`로 보므로 #49는 비워 둔다.
-- **#50 문맥 판정**: `대상`·`남성`·`영광`·`신원`처럼 일반 명사인 상장사가 후보에 그대로 들어온다. #37은 후보마다 API를 부르므로 **연결하기 전에** 걸러야 한다.
-- **#51 검수**: 후보가 없는 문서도 수집한다. `company_compare`의 `mentions`에서 `candidate_index: null`인 옛 이름, `MULTIPLE`(동명), `UNVERIFIED`가 검수 대상 예시다. 제목에만 나온 기업과 `그룹` 표기는 후보에 없으므로 누락 추가 대상이다.
+- **#37 대조**: 워커는 후보의 표기를 같은 사전에서 다시 조회하므로 별칭(`LG엔솔`)도 그 종목으로 대조한다. `stock_code`를 채우면 #37이 이름 불일치를 `AMBIGUOUS`로 보므로 #49는 비워 둔다.
+- **#50 문맥 판정**: `대상`·`남성`·`영광`·`신원`처럼 일반 명사인 상장사가 후보에 그대로 들어온다. 지금은 걸러지지 않아 **`MATCHED`로 저장될 수 있다.**
+- **#51 검수**: 후보가 없는 문서도 수집한다. `matches.mentions`에서 `candidate_index: None`인 옛 이름, `MULTIPLE`(동명), `UNVERIFIED`가 검수 대상 예시다. 제목에만 나온 기업과 `그룹` 표기는 후보에 없으므로 누락 추가 대상이다.
 
-## 운영 경로로 전환할 때
+## 운영
 
-1. 새 후보를 쓰는 결과는 `normalizer_version`을 새로 붙인다(예: `norm-2`). `norm-1` 완료 키를 덮어쓰지 않는다.
-2. 정제본과 함께 `dictionary_version`, `match_rule`을 저장한다.
-3. 사전이나 규칙이 바뀌면 영향받는 문서를 새 정제 버전으로 백필한다. 이전 정제본과 검수 이력은 남긴다.
-4. 워커에서는 `DictionaryError`를 재시도 가능한 `ProcessingError`로 바꾼다.
+1. 배포할 때 워커를 멈추고 `migrate`를 먼저 실행한다(`dictionary_version`, `match_rule` 컬럼).
+2. 사전이 `"ready": true`가 아니면 모든 뉴스가 실패 토픽으로 간다.
+3. `norm-1`로 저장한 뉴스는 그대로 남는다. 같은 원문 이벤트를 다시 받으면 `norm-2` 정제본이 더해진다. 과거 문서를 한꺼번에 다시 처리하는 작업은 없다.
+4. 사전이나 규칙이 바뀌면 `dictionary_version`·`match_rule`로 대상을 고른다. 같은 뉴스를 다시 처리하려면 정제 버전을 올려야 한다.
+
+## 워커 연결 후 측정 (2027-01-02, `name-match-4`)
+
+로컬 기사 5,000건(`id % 97 = 0` 중 최신)을 저장 없이 워커의 처리 함수에 통과시켰다. 사전은 DART 공시의 상장사명 2,667개로 만든 근사본이고 별칭이 없다. 과거 기사도 확정되도록 확인일을 2020-01-01로 두었다.
+
+- 실패 0건, 기사당 평균 0.33 ms(저장 제외). 후보가 있는 기사 2,275건, `MATCHED` 행 4,129건.
+- **`대상` 하나가 `MATCHED` 행 1,040건이다.** `대상`·`남성`·`진영`·`신원`·`영광`·`서한`만 후보인 기사가 939건(전체의 19%)이다. 이 단어들의 언급 62개를 표본으로 보니 모두 회사가 아닌 일반어였다(한 사람, Claude).
+- 이 오탐은 아직 거르지 않는다. 문맥 판정은 #50이다.
 
 ## 측정 (2027-01-01)
 
-Apple M5 16GB, Python 3.13, 단일 스레드. 아래 수치는 `name-match-1`로 잰 것이다.
+접미사 규칙을 없애기 전에 두 방식을 비교한 기록이다. Apple M5 16GB, Python 3.13, 단일 스레드. 아래 수치는 `name-match-1`로 잰 것이다.
 
 ### 실제 기사
 

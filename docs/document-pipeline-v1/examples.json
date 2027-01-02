@@ -24,7 +24,7 @@
         "document_id": "101",
         "document_version": 1
       },
-      "normalizer_version": "norm-1",
+      "normalizer_version": "norm-2",
       "input": {
         "title": "가상전자 실적 발표",
         "publisher": "예시일보",
@@ -42,7 +42,7 @@
         "document_id": "101",
         "document_version": 1
       },
-      "normalizer_version": "norm-1",
+      "normalizer_version": "norm-2",
       "body_hash": "2f78cea4d9422473620a2d253535bdf36e5e72ddf37c1010ea557113a8484a6a",
       "blocks": [
         {
@@ -89,7 +89,7 @@
       "processing_mode": "REALTIME",
       "causation_id": "00000000-0000-4000-8000-00000000000a",
       "normalized_id": "00000000-0000-4000-8000-00000000000d",
-      "normalizer_version": "norm-1",
+      "normalizer_version": "norm-2",
       "body_hash": "2f78cea4d9422473620a2d253535bdf36e5e72ddf37c1010ea557113a8484a6a"
     }
   },
@@ -118,7 +118,7 @@
         "document_id": "102",
         "document_version": 1
       },
-      "normalizer_version": "norm-1",
+      "normalizer_version": "norm-2",
       "input": {
         "title": "가상전자 실적 발표",
         "publisher": "예시일보",
@@ -136,7 +136,7 @@
         "document_id": "102",
         "document_version": 1
       },
-      "normalizer_version": "norm-1",
+      "normalizer_version": "norm-2",
       "body_hash": "2f78cea4d9422473620a2d253535bdf36e5e72ddf37c1010ea557113a8484a6a",
       "blocks": [
         {
@@ -183,7 +183,7 @@
       "processing_mode": "BACKFILL",
       "causation_id": "00000000-0000-4000-8000-000000000014",
       "normalized_id": "00000000-0000-4000-8000-000000000017",
-      "normalizer_version": "norm-1",
+      "normalizer_version": "norm-2",
       "body_hash": "2f78cea4d9422473620a2d253535bdf36e5e72ddf37c1010ea557113a8484a6a"
     }
   },

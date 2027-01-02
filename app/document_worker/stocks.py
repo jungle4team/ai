@@ -1,10 +1,12 @@
-"""기업 후보를 종목 사전의 종목에 연결한다. 문서를 처리하는 동안 백엔드를 부르지 않는다."""
+"""종목 사전으로 뉴스의 기업 후보를 찾고 종목에 연결한다. 문서를 처리하는 동안 백엔드를 부르지 않는다."""
 
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
 from typing import Literal
 
+from app.news.company_matcher import CompanyMatcher, MatcherCache
 from app.news.schemas import Candidate
 from app.stock_dictionary import DictionaryError, DictionaryStore, StockDictionary
 
@@ -23,25 +25,37 @@ class Match:
 
 
 class StockLookup:
-    """워커에 하나. 문서 스레드들이 사전 저장소를 함께 쓴다."""
+    """워커에 하나. 문서 스레드들이 사전 저장소와 탐색기를 함께 쓴다."""
 
     def __init__(self, store: DictionaryStore):
         self.store = store
+        self.matchers = MatcherCache(store)
 
-    def match(self, candidates: list[Candidate], *, on: date) -> list[Match]:
+    def matcher(self) -> CompanyMatcher:
+        """뉴스 한 건에 한 번. 기업 탐색과 종목 대조(match의 dictionary)가 같은 사전을 쓴다."""
+        matcher = _open(self.matchers.open)
+        logger.info("stock_dictionary_version=%s", matcher.dictionary.version)
+        return matcher
+
+    def match(
+        self, candidates: list[Candidate], *, on: date, dictionary: StockDictionary | None = None
+    ) -> list[Match]:
         """on은 문서를 발행한 한국 날짜다. 처리한 날짜가 아니다."""
         if not candidates:
             return []
-        try:
-            dictionary = self.store.open()  # 문서 하나는 한 버전만 본다
-        except DictionaryError as exc:
-            # 사전을 못 여는 것은 '종목 없음'이 아니다. 저장하지 않고 다시 시도한다.
-            logger.warning("stock_dictionary_unavailable code=%s", exc.code)
-            raise ProcessingError(
-                "TEMPORARY_UNAVAILABLE", "종목 사전을 열 수 없습니다.", retryable=True
-            ) from exc
-        logger.info("stock_dictionary_version=%s", dictionary.version)
+        if dictionary is None:
+            dictionary = _open(self.store.open)  # 문서 하나는 한 버전만 본다
+            logger.info("stock_dictionary_version=%s", dictionary.version)
         return [_match(dictionary, index, candidate, on) for index, candidate in enumerate(candidates)]
+
+
+def _open[T](opener: Callable[[], T]) -> T:
+    try:
+        return opener()
+    except DictionaryError as exc:
+        # 사전을 못 여는 것은 '종목 없음'이 아니다. 저장하지 않고 다시 시도한다.
+        logger.warning("stock_dictionary_unavailable code=%s", exc.code)
+        raise ProcessingError("TEMPORARY_UNAVAILABLE", "종목 사전을 열 수 없습니다.", retryable=True) from exc
 
 
 def _match(dictionary: StockDictionary, index: int, candidate: Candidate, on: date) -> Match:

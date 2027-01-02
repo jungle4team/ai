@@ -10,7 +10,7 @@ from app.news.common import NormalizationError, clean
 from app.news.disclosure import normalize_dart
 from app.news.schemas import DartRequest, NewsRef, NewsRequest
 
-from .events import NORMALIZER_VERSION, Collected, ProcessingError, Result
+from .events import NORMALIZER_VERSIONS, Collected, ProcessingError, Result
 
 KST = timezone(timedelta(hours=9))
 
@@ -60,10 +60,11 @@ def read_input(dsn: str, event: Collected) -> dict:
 
 
 def normalize(event: Collected, raw: dict) -> Result:
+    version = NORMALIZER_VERSIONS[event.raw_ref.document_type]
     request = {
         "schema_version": event.schema_version,
         "request_id": event.event_id,
-        "normalizer_version": NORMALIZER_VERSION,
+        "normalizer_version": version,
         "raw_ref": event.raw_ref,
         "input": raw,
     }
@@ -83,7 +84,7 @@ def normalize(event: Collected, raw: dict) -> Result:
         result.schema_version != event.schema_version
         or result.request_id != event.event_id
         or result.raw_ref != event.raw_ref
-        or result.normalizer_version != NORMALIZER_VERSION
+        or result.normalizer_version != version
     ):
         raise ProcessingError("INVALID_INPUT", "정규화 응답의 원문 참조 또는 버전 불일치")
     return result

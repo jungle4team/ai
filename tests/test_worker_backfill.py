@@ -11,7 +11,6 @@ from psycopg.types.json import Jsonb
 
 from app.document_worker.events import Collected
 from app.document_worker.source import normalize, read_input
-from app.document_worker.stocks import Match
 from app.document_worker.store import Store, export_keys
 
 
@@ -39,7 +38,7 @@ def test_initial_backfill(worker_dsn, tmp_path, monkeypatch):
         done = Collected.model_validate(cases["news_live"]["collected"])
         raw = read_input(dsn, done)
         result = normalize(done, raw)
-        Store(worker_dsn).save(done, raw, result, [Match(0, "NOT_FOUND")])
+        Store(worker_dsn).save(done, raw, result, [])
         csv = tmp_path / "complete.csv"
         assert export_keys(worker_dsn, csv)[1] == 1
         for expected in (1, 0):
