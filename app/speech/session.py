@@ -1,4 +1,5 @@
 import asyncio
+from dataclasses import dataclass
 
 import httpx
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -45,7 +46,13 @@ def api_key() -> str:
 opening = asyncio.Lock()
 
 
-async def create_session(sdp: str, key: str) -> str:
+@dataclass(frozen=True)
+class LiveSession:
+    session_id: str
+    sdp: str
+
+
+async def create_session(sdp: str, key: str) -> LiveSession:
     async with httpx.AsyncClient(timeout=25) as client:
         response = await client.post(
             "https://api.openai.com/v1/live/sessions",
@@ -63,7 +70,11 @@ async def create_session(sdp: str, key: str) -> str:
             },
         )
     response.raise_for_status()
-    answer = response.json()["transport"]["sdp"]
+    data = response.json()
+    answer = data["transport"]["sdp"]
+    session_id = data["session"]["id"]
+    if not isinstance(session_id, str) or not session_id.strip():
+        raise ValueError("Invalid Live session ID")
     if not isinstance(answer, str) or not answer.startswith("v=0"):
         raise ValueError("Invalid SDP")
-    return answer
+    return LiveSession(session_id, answer)

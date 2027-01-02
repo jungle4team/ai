@@ -196,46 +196,77 @@ FastAPI의 내부 계약은 로컬 [FastAPI 문서](http://localhost:8000/docs)�
 
 ### GPT-Live 음성 차트와 지정가 주문 검토
 
-AI 저장소의 .env에 OPENAI_API_KEY와 MAX_SESSION_SECONDS(기본 120, 범위 15~120)를 설정하고
-그 폴더에서 `docker compose up --build`를 실행한다. 프론트에서는 npm run dev를 실행한다.
-시연은 로컬 전용이며 외부에 포트를 공개하지 않는다. 실제 연결 시 OpenAI 비용이 발생할 수 있다.
+[AI #18](https://github.com/jungle4team/ai/issues/18)과 [프론트 #62](https://github.com/jungle4team/frontend/issues/62)는 같은 연결 규격을 사용한다.
+기존 전사 중계 전용 프론트는 연결 ID를 보내지 않으므로 두 브랜치를 함께 검증한 뒤 전환한다.
 
-- Vite가 /__jay/voice 경로를 FastAPI로 중계한다. GET은 설정을 확인하고 POST는 SDP를 교환한다.
-- 브라우저와 GPT-Live가 WebRTC로 음성을 직접 주고받는다. AI 서버는 오디오를 받지 않는다.
-- 브라우저는 /__jay/voice/events WebSocket에 전사 조각과 client 위임 이벤트를 보낸다.
-  연결별 Turns가 자막을 보내고, 확정한 문장은 input_type=voice로 orchestrate()에 전달한다.
-  연결마다 conversation_id가 하나이고 발화마다 request_id가 다르다. 직전 결과 다시 읽기는 모델을 호출하지 않는다.
-- GPT-Live가 주문 요청을 client에 위임하면 공통 LLM이 문맥에 따라 도구를 선택하고 조건을 추출한다.
-  주문 도구가 종목과 필수 값, 수량·가격을 검증한다. 음성 모듈은 발화와 추출값을 다시 대조하지 않고
-  검증된 주문 중 `order_type`이 `LIMIT`인 경우에만 검토 요청을 전달한다.
-- GPT-Live 외에 오케스트레이터 모델 호출 비용도 발생한다. AI 서버는 주문을 제출하지 않는다.
+로컬 시연은 AI 저장소의 `.env`에서 `OPENAI_API_KEY`, `MAX_SESSION_SECONDS`(기본 120, 범위 15~120)를 설정하고
+`docker compose up --build`와 프론트의 `npm run dev`로 실행한다. Vite가 같은 호스트의 HTTP와 WebSocket을 중계한다.
+연결 매핑은 프로세스 메모리에만 있으므로 FastAPI 워커를 한 개 사용하고 외부에 포트를 공개하지 않는다.
+실제 연결은 GPT-Live와 오케스트레이터 모델 비용이 발생할 수 있다.
 
-#### WebSocket 이벤트 순서 ([프론트 #52](https://github.com/jungle4team/frontend/issues/52) 연동 제안)
+| 연결 | 담당 동작 |
+| --- | --- |
+| 브라우저 ↔ GPT-Live WebRTC | 마이크 입력과 음성 재생. 브라우저가 DataChannel에서 받은 입력 전사를 임시 자막으로 직접 표시 |
+| AI 서버 ↔ [GPT-Live Sideband](https://developers.openai.com/api/docs/guides/voice-server-controls?api=live) | 같은 세션의 입력 전사와 client 위임 수신, 결과 음성 안내, 세션 종료 |
+| 브라우저 ↔ AI 서버 WebSocket | 연결 준비, 화면 명령, 취소, 화면 결과, 종료 통지 |
 
-1. `caption`은 전사 중인 자막이다. 발화가 확정되면 서버가 모델 호출 전에 `request_started`를 보낸다.
-   프론트는 이때만 현재 연결의 최신 `request_id`를 등록한다. 이미 본 ID는 다시 등록하지 않는다.
-   `delegation_id`는 GPT-Live의 위임에 음성 안내를 연결하는 값이며 위임 없이 감지한 명령은 null이다.
-2. `command`는 같은 `request_id`의 결과다. 현재 등록된 ID와 일치할 때만 한 번 소비하고 화면 처리 전에 등록을 해제한다.
-   `status`가 `success`이고 `action`이 있을 때만 해당 동작을 실행한다. `answer`는 안내 문구다.
-   `needs_clarification`은 추가 질문이나 지원 범위 안내, `error`는 오류이며 둘 다 `action: null`이다.
-3. 처리 중 새 발화나 중단이 들어오면 서버는 이전 결과 대신 `request_cancelled`를 보낸다.
-   해당 ID를 폐기한다. 연결 종료 시 모든 등록을 해제하고 늦은 결과와 중복 결과는 무시한다.
-   `repeat: true`는 등록과 Action 없이 직전 안내만 다시 읽는다.
-   “다시 알려 줘”는 직전 안내를 재생하고, “하이닉스 주봉 다시 알려 줘”는 새 차트 요청으로 처리한다.
-   발화가 확정되기 전에 “다시 듣기”를 덧붙이면 앞선 명령은 실행하지 않는다.
+서버는 Sideband에 복제되는 입출력 오디오를 전사 검증 전에 버리고 저장하거나 기록하지 않는다.
+GPT-Live 답변 전사는 수집하지 않는다. 위임과 전사를 브라우저에서 중계해도 업무 입력으로 사용하지 않는다.
+연결별 `Turns`가 중복 이벤트와 위임을 걸러내고 발화를 조합한다. 확정된 업무 요청만 같은 프로세스에서
+`input_type="voice"`로 `orchestrate()`에 전달한다. 한 세션의 `conversation_id`는 유지하고 요청마다 새 `request_id`를 발급한다.
 
-아래는 서로 다른 요청의 예시다. ID는 읽기 쉽게 줄였다. 한 줄이 한 이벤트다.
+#### 연결과 종료
+
+1. `GET /__jay/voice`로 설정과 제한 시간을 확인한다. GET과 POST 모두 `X-Jay-Voice: 1`을 사용한다.
+2. `WS /__jay/voice/events`를 열면 서버가 `{"type":"connection_ready","connection_id":"c1"}`을 보낸다.
+3. 같은 호스트에서 `POST /__jay/voice`에 `X-Jay-Voice-Connection-Id: c1`과 `Content-Type: application/sdp`를 넣고 SDP offer를 본문으로 보낸다.
+   ID는 45초 이내 한 번만 사용한다. 헤더 누락은 422, 만료·재사용은 409다. 실패하면 새 연결로 시작한다.
+4. 응답의 `sdp`와 `limit`을 사용해 WebRTC를 연결한다. OpenAI 세션 ID와 키는 서버에서만 관리한다.
+   브라우저는 제어 소켓의 `sideband_ready`와 DataChannel의 `session.started`를 순서에 관계없이 모두 확인한 뒤 마이크 입력을 활성화한다.
+5. 종료 시 마이크를 끄고 브라우저가 `{"type":"session_stop"}`을 보낸다. 서버는 진행 중인 작업을 취소하고
+   Sideband로 `session.close`를 보낸 뒤 `session.closed`를 최대 2초 기다린다. 브라우저는 `session_closed` 수신 또는 연결 단절 시 대기 요청과 WebRTC를 정리한다.
+   연결 오류나 제한 시간 만료 시 자동으로 재연결하지 않는다.
+
+#### 요청과 화면 처리
+
+아래는 지정가 매수 검토 예시다. 첫 두 줄은 서버가 보내고 마지막 줄은 화면을 열고 나서 브라우저가 보낸다.
 
 ```jsonl
-{"type":"caption","text":"삼성전자 10주를 주당 7만 원에 지정가로 매수해 줘"}
-{"type":"request_started","request_id":"r1","delegation_id":"d1"}
-{"type":"command","request_id":"r1","delegation_id":"d1","text":"삼성전자 10주를 주당 7만 원에 지정가로 매수해 줘","repeat":false,"status":"success","answer":"삼성전자 10주 주당 70,000원 지정가 매수 조건을 확인해 주세요.","action":{"type":"open_order_review","params":{"symbol":"005930","side":"BUY","quantity":10,"order_type":"LIMIT","limit_price":70000}}}
-{"type":"request_started","request_id":"r2","delegation_id":"d2"}
-{"type":"command","request_id":"r2","delegation_id":"d2","text":"하이닉스 2주를 주당 20만 원에 지정가로 매도해 줘","repeat":false,"status":"success","answer":"SK하이닉스 2주 주당 200,000원 지정가 매도 조건을 확인해 주세요.","action":{"type":"open_order_review","params":{"symbol":"000660","side":"SELL","quantity":2,"order_type":"LIMIT","limit_price":200000}}}
-{"type":"request_started","request_id":"r3","delegation_id":null}
-{"type":"request_cancelled","request_id":"r3"}
-{"type":"command","text":"다시 읽어 줘","delegation_id":"d4","repeat":true}
+{"type":"request_started","request_id":"r1"}
+{"type":"command","request_id":"r1","text":"삼성전자 10주를 주당 7만 원에 지정가로 매수해 줘","status":"success","answer":"삼성전자 10주 주당 70,000원 지정가 매수 조건을 확인해 주세요.","action":{"type":"open_order_review","params":{"symbol":"005930","side":"BUY","quantity":10,"order_type":"LIMIT","limit_price":70000}}}
+{"type":"action_result","request_id":"r1","status":"applied","message":"삼성전자 10주 주당 70,000원 지정가 매수 조건을 확인해 주세요."}
 ```
+
+- 프론트는 `request_started`로 최신 ID를 등록한다. 해당 ID의 첫 `command`만 소비하고 `status=success`이며 지원하는 `action`일 때만 실행한다.
+  동작이 끝나기 전까지 취소할 수 있어야 한다. `action: null`이면 `answer`만 표시한다. 서버가 바로 음성 안내를 요청하므로 회신하지 않는다.
+- 화면을 처리한 뒤 `applied`(반영) 또는 `failed`(실패)와 함께 사용자에게 읽어 줄 한 줄 문구(1~300자)를 보낸다.
+  계좌 정보와 오류 원문은 포함하지 않는다. 건너뛰면 `skipped`와 `message: null`을 보낸다.
+  서버는 대기 중인 ID의 첫 유효 결과만 받아 `session.commentary.append`를 보낸다. 건너뛴 요청은 안내하거나 직전 안내를 갱신하지 않는다.
+- 대기 중인 요청과 ID가 같은 `action_result`의 형식이 잘못되면 서버는 요청 ID와 오류 필드 이름만 경고로 기록한다.
+  입력값과 예외 원문은 기록하지 않으며, 기존 제한 시간 안에 다시 온 유효한 결과를 받는다.
+- 오케스트레이터 실행 중에는 짧은 맞장구를 제외한 새 발화로 이전 요청을 취소한다.
+  화면 결과 대기 중에는 “잠깐”, “아니”, “말고” 같은 중단·정정은 즉시, 새 업무 명령은 발화가 확정될 때 `request_cancelled`를 보낸다.
+  “빨리”, “됐어?”처럼 명령으로 확정되지 않은 발화나 다시 듣기는 화면 요청을 유지한다.
+  프론트는 해당 ID의 진행 중인 초안을 중단하고 표시 직전에 최신 ID를 확인한다. 이미 열린 확인 창은 사용자가 직접 닫는다.
+- `command` 전송 후 주문 검토(`open_order_review`)는 최대 20초, 차트 변경(`update_chart`)은 최대 5초 기다린다.
+  시간 안에 결과가 오지 않으면 요청을 만료시키고 화면을 확인하도록 안내한다. 세션 제한 시간은 그대로 적용한다.
+  취소·만료 후의 회신은 무시한다. 화면 동작을 자동 재시도하지 않는다.
+- “다시 알려 줘”는 서버가 직전 안내만 반복한다. 추가 오케스트레이터 호출이나 화면 명령이 없다.
+  “하이닉스 주봉 다시 알려 줘”는 새 차트 요청이다. 발화 확정 전에 “다시 듣기”를 덧붙이면 앞선 명령은 실행하지 않는다.
+
+서로 다른 요청의 실패·건너뜀 회신과 서버의 취소 통지 예시다.
+
+```jsonl
+{"type":"action_result","request_id":"r2","status":"failed","message":"주문 확인 창을 닫은 뒤 다시 말씀해 주세요."}
+{"type":"action_result","request_id":"r3","status":"skipped","message":null}
+{"type":"request_cancelled","request_id":"r4"}
+```
+
+#### 모의 테스트와 연동 검증
+
+`uv run pytest -q tests/test_speech.py`는 세션 생성 HTTP, Sideband, 모델을 대역으로 바꾸고 FastAPI의 실제 제어 WebSocket 경로를 검사한다.
+API 키, 마이크, 주문 서버가 필요 없다. 양쪽 브랜치 연동 검증은 별도다. 구현 커밋을 맞춘 뒤 자막 중복, 차트 반영, 지정가 매수·매도 검토,
+초안 생성 중 “잠깐”, 늦은 결과 무시, 다시 듣기와 종료를 확인한다. 시연에서는 주문을 제출하지 않는다.
 
 `open_order_review`는 한 문장에서 추출한 지정가 조건의 검토 요청이다. 여러 발화의 조건을 합치지 않는다.
 시장가, 기존 주문 변경·취소, 음성 제출은 지원하지 않는다. AI의 `request_id`는 주문 또는 초안의 ID로 사용하지 않는다.
@@ -252,8 +283,9 @@ AI 저장소의 .env에 OPENAI_API_KEY와 MAX_SESSION_SECONDS(기본 120, 범위
 차트 예시도 같은 등록 절차를 따른다.
 
 ```jsonl
-{"type":"request_started","request_id":"r5","delegation_id":"example"}
-{"type":"command","request_id":"r5","status":"success","answer":"차트 변경 요청을 준비했어요.","text":"하닉 주봉 켜고 RSI 보여 줘","delegation_id":"example","repeat":false,"action":{"type":"update_chart","params":{"stock_name":"하닉","frame":"week","enable":["RSI"],"disable":[],"clear_all":false,"ma_mode":null,"periods":[]}}}
+{"type":"request_started","request_id":"r5"}
+{"type":"command","request_id":"r5","status":"success","answer":"차트 변경 요청을 준비했어요.","text":"하닉 주봉 켜고 RSI 보여 줘","action":{"type":"update_chart","params":{"stock_name":"하닉","frame":"week","enable":["RSI"],"disable":[],"clear_all":false,"ma_mode":null,"periods":[]}}}
+{"type":"action_result","request_id":"r5","status":"applied","message":"SK하이닉스 주봉과 RSI를 표시했어요."}
 ```
 
 stock_name과 frame이 null이면 기존 값을 유지한다. clear_all을 먼저 적용하고 지표를 켜거나 끈다.
