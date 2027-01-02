@@ -381,3 +381,102 @@ def test_failed_refresh_keeps_using_the_previous_version(tmp_path, matchers):
     with pytest.raises(DictionaryError):
         publish(tmp_path, aliases=[alias("가", 102)])  # 한 글자 별칭은 갱신이 거부한다
     assert matchers.open() is before
+
+
+def test_common_words_keep_lookups_without_candidates(tmp_path):
+    names = (
+        "대상 남성 NEW DB YTN SBS 진영 서한 영광 배럴 진도 태양 "
+        "서산 신원 대원 전방 미래산업 레이 풍산 동서 노을 사람인 나무가 혜인"
+    ).split()
+    publish(tmp_path, names)
+    cache = MatcherCache(DictionaryStore(tmp_path / "store"))
+    _, matches = match_news(article(", ".join(names)), cache)
+    assert [m.surface for m in matches.mentions] == names
+    assert all(m.lookup.outcome == "SINGLE" and m.candidate_index is None for m in matches.mentions)
+    assert not matches.candidates
+
+
+def test_only_clued_names_get_dense_indexes(tmp_path):
+    publish(tmp_path, ["대상", "남성", "NEW", "가상전자"])
+    cache = MatcherCache(DictionaryStore(tmp_path / "store"))
+    _, matches = match_news(
+        article("<p>규탄 대상이 됐다. New drama, 남성, 가상전자</p><p>(주)남성, Happy New Year, new</p>"),
+        cache,
+    )
+    assert [m.candidate_index for m in matches.mentions] == [None, None, 0, 1, 0, None, None]
+    assert candidate_summary(matches) == [("남성", 0, 2), ("가상전자", 0, 1)]
+
+
+def test_company_clues_apply_to_all_mentions_in_document(tmp_path):
+    publish(tmp_path, ["대상", "NEW", "풍산", "동서", "사람인"])
+    cache = MatcherCache(DictionaryStore(tmp_path / "store"))
+    for clue in (
+        "대상(000001)",
+        "대상 (000001)",
+        "대상[000001]",
+        "대상(000001.KS)",
+        "㈜대상",
+        "(주)대상",
+        "주식회사 대상",
+        "대상㈜",
+        "대상(주)",
+        "대상(22,150원 ▲100 +0.45%)",
+        "대상(500원 ▼10)",
+        "청정원",
+        "종가집",
+        "대상웰라이프",
+    ):
+        _, matches = match_news(article(f"<p>대상</p><p>{clue}</p>"), cache)
+        assert matches.mentions[0].candidate_index == 0, clue
+        assert all(m.candidate_index == 0 for m in matches.mentions)
+    for name, clue in [
+        ("New", "NEW(000002)"),
+        ("new", "넥스트엔터테인먼트월드"),
+        ("풍산", "풍산홀딩스"),
+        ("동서", "동서식품"),
+        ("사람인", "사람인HR"),
+    ]:
+        _, matches = match_news(article(f"<p>{name}, 대상</p><p>{clue}</p>"), cache)
+        assert [c.name for c in matches.candidates] == [name]
+        assert matches.mentions[1].candidate_index is None
+
+
+def test_non_clues_do_not_release_another_mention(tmp_path):
+    publish(tmp_path, ["대상"])
+    cache = MatcherCache(DictionaryStore(tmp_path / "store"))
+    for phrase in (
+        "청약 대상 주식",
+        "조사 대상 주주",
+        "대상 주가",
+        "대상 실적",
+        "종가",
+        "대상(005930)",
+        "대상(0000010)",
+        "감면 대상(5,000원)",
+        "㈜대상에너지",
+        "(주)남성",
+    ):
+        _, matches = match_news(article(f"규탄 대상이 됐다. {phrase}"), cache)
+        assert matches.mentions[0].candidate_index is None, phrase
+        assert not matches.candidates
+
+
+def test_unverified_symbol_releases_only_its_folded_name(tmp_path):
+    matcher = matcher_for(tmp_path, ["NEW", "대상"])
+    blocks = normalize_news(article("New drama, NEW(000001), 대상(000001)")).blocks
+    matches = matcher.match(blocks, published_at="2024-06-01T00:00:00Z")
+    assert [m.lookup.outcome for m in matches.mentions] == ["UNVERIFIED"] * 3
+    assert [m.candidate_index for m in matches.mentions] == [0, 0, None]
+    assert candidate_summary(matches) == [("New", 0, 2)]
+
+
+def test_kosdaq_suffix_only_in_parentheses(tmp_path):
+    matcher = matcher_for(tmp_path, ["대상", "NEW"])
+    for text, expected in [
+        ("NEW(000002.KQ)가 배급한다.", ["NEW"]),
+        ("NEW[000002.KQ]", []),
+        ("NEW(000002.KX)", []),
+    ]:
+        request = article(text)
+        matches = matcher.match(normalize_news(request).blocks, published_at=request.input.published_at)
+        assert [c.name for c in matches.candidates] == expected, text

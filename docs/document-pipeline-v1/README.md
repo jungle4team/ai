@@ -90,7 +90,7 @@ UTF-8 JSON, `snake_case`를 쓴다. v1에서는 모든 키를 명시한다. 값�
 | --- | --- |
 | `causation_id` | 수집 완료 이벤트의 `event_id` |
 | `normalized_id` | AI 워커가 저장한 정제본의 UUID. 두 후속 그룹이 이 ID로 같은 버전을 읽는다. |
-| `normalizer_version` | 실제 사용한 정제 규칙 버전. 뉴스는 `norm-2`, 공시는 `norm-1`이다. |
+| `normalizer_version` | 실제 사용한 정제 규칙 버전. 뉴스는 `norm-3`, 공시는 `norm-1`이다. |
 | `body_hash` | 정제 본문의 SHA-256 소문자 16진수 64자. 계산 규칙은 4절을 따른다. |
 
 두 토픽의 키는 모두 `{source}:{document_id}`다. 본문, ZIP, 로컬 경로, DB 접속 정보는 Kafka에 싣지 않는다. 서로 다른 토픽 사이의 도착 순서에 기대지 않는다. 늦은 구버전이 최신 문서를 덮지 않게 한다.

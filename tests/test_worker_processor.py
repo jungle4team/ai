@@ -231,7 +231,7 @@ def test_synthetic_corpus_and_correction(worker_dsn, inputs, dictionary, monkeyp
         ).fetchall()
         assert versions == [
             ("DISCLOSURE", "norm-1", None, None, 2),
-            ("NEWS", "norm-2", dictionary.open().version, MATCH_RULE, 100),
+            ("NEWS", "norm-3", dictionary.open().version, MATCH_RULE, 100),
         ]
 
 

@@ -236,3 +236,16 @@ def test_titles_are_readable_and_dates_are_korean(worker_dsn, monkeypatch):
     dart, article = documents(worker_dsn)
     assert dart[0] == "가상전자 주식소각결정"
     assert (article[0], article[3]) == ("[속보] 가상전자 매각설<NYT>", date(2027, 1, 1))
+
+
+def test_news_replay_adds_one_new_normalization(worker_dsn):
+    store = Store(worker_dsn)
+    event, raw, result = news()
+    old = result.model_copy(update={"normalizer_version": "norm-2"})
+    assert store.save(event, raw, old, MATCHES)
+    assert not store.completed(event)
+    assert result.normalizer_version == "norm-3"
+    assert store.save(event, raw, result, MATCHES)
+    assert store.completed(event)
+    assert not store.save(event, raw, result, MATCHES)
+    assert counts(worker_dsn) == (2, 2, 2, 2)

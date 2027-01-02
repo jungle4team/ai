@@ -269,7 +269,7 @@ stock_name과 frame이 null이면 기존 값을 유지한다. clear_all을 먼�
 
 [DTO](app/news/schemas.py)는 원본 `content`의 공백을 보존한다. 정제 후에는 [공통 규칙](app/news/common.py)으로
 문단과 표를 직렬화해 본문 해시를 계산한다. 같은 해시를 가진 문서도 출처와 근거 위치는 개별적으로 관리한다.
-현재 규칙은 뉴스 `norm-2`, 공시 `norm-1`이고 응답에는 요청의 `schema_version`, `request_id`, `raw_ref`, `normalizer_version`을 유지한다.
+현재 규칙은 뉴스 `norm-3`, 공시 `norm-1`이고 응답에는 요청의 `schema_version`, `request_id`, `raw_ref`, `normalizer_version`을 유지한다.
 
 [호환용 라우터](app/news/router.py)는 `POST /internal/v1/documents/normalize`에 요청 JSON 한 건을 받는다.
 잘못된 입력과 영구 오류는 422, 일시 장애는 503이다. 요청 ID가 없거나 UUID 형식이 잘못된 경우에만
