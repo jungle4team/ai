@@ -90,7 +90,7 @@ UTF-8 JSON, `snake_case`를 쓴다. v1에서는 모든 키를 명시한다. 값�
 | --- | --- |
 | `causation_id` | 수집 완료 이벤트의 `event_id` |
 | `normalized_id` | AI 워커가 저장한 정제본의 UUID. 두 후속 그룹이 이 ID로 같은 버전을 읽는다. |
-| `normalizer_version` | 실제 사용한 정제 규칙 버전. 첫 구현은 `norm-1`이다. |
+| `normalizer_version` | 실제 사용한 정제 규칙 버전. 뉴스는 `norm-2`, 공시는 `norm-1`이다. |
 | `body_hash` | 정제 본문의 SHA-256 소문자 16진수 64자. 계산 규칙은 4절을 따른다. |
 
 두 토픽의 키는 모두 `{source}:{document_id}`다. 본문, ZIP, 로컬 경로, DB 접속 정보는 Kafka에 싣지 않는다. 서로 다른 토픽 사이의 도착 순서에 기대지 않는다. 늦은 구버전이 최신 문서를 덮지 않게 한다.
@@ -125,7 +125,7 @@ AI 워커는 수집기 뷰에서 접두어가 제거된 경로를 받는다. 공
 
 ### 정제 함수 · 세션 C → 세션 B
 
-AI 워커가 문서 한 버전으로 `app.news.schemas`의 요청 객체를 만들고 같은 프로세스에서 아래 함수를 직접 호출한다. B는 정제와 기업 후보 추출을 맡는다. Kafka 소비, 종목 대조, 저장과 재시도는 C가 맡는다.
+AI 워커가 문서 한 버전으로 `app.news.schemas`의 요청 객체를 만들고 같은 프로세스에서 아래 함수를 직접 호출한다. B는 정제와 공시의 기업 후보 추출을 맡는다. 뉴스의 기업 후보 탐색, Kafka 소비, 종목 대조, 저장과 재시도는 C가 맡는다.
 
 | 문서 유형 | 호출할 함수 | 입력 → 출력 |
 | --- | --- | --- |
@@ -139,7 +139,7 @@ AI 워커가 문서 한 버전으로 `app.news.schemas`의 요청 객체를 만�
 | 공통 | `schema_version=1`, `request_id`는 수집 이벤트 ID, `raw_ref`는 해당 원문 참조, `normalizer_version`은 요청한 정제 규칙이다. 응답에서 네 값이 일치해야 한다. |
 | 요청 · 뉴스 | `input`에 `title`, `publisher`, `url`, `published_at`, `content` 문자열을 보낸다. 원문 위치 계산 전 공백이나 줄바꿈을 바꾸지 않는다. |
 | 요청 · 공시 | `input`에 `report_name`, `corp_name`, `corp_code`(8자리), `stock_code`(6자리 문자열 또는 null), `receipt_date`, `published_at`(미확인 시 null), `archive`를 보낸다. `archive`는 `relative_path`, 양의 정수 `size_bytes`, `sha256`으로 구성한다. |
-| 반환값 · HTTP 사용 시 200 | 공통 필드와 `body_hash`, 순서가 있는 `blocks`(최소 1개), `company_candidates`(없으면 빈 배열), `disclosure`(뉴스는 null)를 반환한다. |
+| 반환값 · HTTP 사용 시 200 | 공통 필드와 `body_hash`, 순서가 있는 `blocks`(최소 1개), `company_candidates`(없으면 빈 배열. 뉴스는 항상 빈 배열이며 워커가 저장 전에 채운다), `disclosure`(뉴스는 null)를 반환한다. |
 | 실패 | 워커는 입력 검증 오류와 `app.news.common.NormalizationError.code`를 5절에 따라 처리한다. HTTP 오류 및 실패 이벤트의 `error`에는 `schema_version`, `request_id`, `code`, `message`, `retryable`을 쓴다. 원문·내부 경로·인증 정보는 오류 메시지에 넣지 않는다. |
 
 ### 문단·표·기업 근거
@@ -147,7 +147,7 @@ AI 워커가 문서 한 버전으로 `app.news.schemas`의 요청 객체를 만�
 - **블록**　문서 순서대로 배열에 담는다. `section_path`는 상위부터 나열한 항목명 배열이다. 모든 배열 인덱스와 셀 좌표는 0부터 시작한다. 공시의 XPath 위치 번호만 1부터 시작한다.
 - **문단**　`kind=paragraph`와 `text`를 쓴다. 뉴스 `locator.start`는 원본 `content`의 시작 위치, `end`는 끝 다음 위치다. HTML 제거 전 유니코드 코드 포인트 기준이다. Java에서는 UTF-16 인덱스로 변환한 뒤 자른다. 공시는 `locator.entry`와 `xpath`로 원문 노드를 가리킨다.
 - **표**　`kind=table`에 `title`, `unit`, `rows`, `columns`, `cells`, XML 위치를 남긴다. 제목이 없으면 빈 문자열, 단위를 모르면 null이다. 각 셀은 `row`, `column`, `row_span`, `column_span`, `role`, `text`를 가진다. 병합 셀은 좌상단만 기록한다. 빈 셀은 빈 문자열로 남긴다. 역할은 `COLUMN_HEADER`, `ROW_HEADER`, `VALUE`다. 표 안의 근거는 블록 위치와 행·열로 찾는다.
-- **기업 후보**　`name`, `corp_code`, `stock_code`, `block_index`를 기록한다. 불명확한 코드는 null이다. 이 배열과 근거 위치를 원형 그대로 저장하고, AI 워커의 종목 대조 결과를 별도로 연결한다.
+- **기업 후보**　`name`, `corp_code`, `stock_code`, `block_index`를 기록한다. 불명확한 코드는 null이다. 뉴스는 워커가 정제 문단에서 종목 사전의 이름·별칭을 [탐색](../company-matcher.md)해 만든다. `name`은 문단에 쓰인 표기이고 코드는 null이다. 이 배열과 근거 위치를 원형 그대로 저장하고, AI 워커의 종목 대조 결과를 별도로 연결한다.
 - **정정 근거**　공시의 `disclosure`에는 `report_name`, `is_correction`, `original_filing_id`, `evidence_block`을 넣는다. 명시적 근거가 없으면 원접수번호를 추측하지 않는다. 정정 여부와 원공시 연결 여부는 독립적이다.
 
 **공시 원문 형식**　ZIP 안의 파일 이름은 `.xml`이지만 내용은 DART XML이거나 HTML이다. 첫 요소로 판정한다. 저장한 ZIP은 바꾸지 않는다.
@@ -164,8 +164,8 @@ AI 워커가 문서 한 버전으로 `app.news.schemas`의 요청 객체를 만�
 
 ### 종목 대조 · AI 워커 → 종목 사전
 
-1. `company_candidates`가 비면 사전을 열지 않고 대조 행 저장을 생략한다.
-2. 워커는 문서마다 [종목 사전](../stock-dictionary.md)의 활성 버전 하나를 열어 모든 후보를 대조한다. 문서를 처리하는 동안 백엔드를 부르지 않는다. 사전은 별도의 갱신 작업이 기존 [종목 검색 API](https://github.com/jungle4team/backend/blob/develop/docs/stocks.md)와 검수한 별칭으로 만든다. 백엔드 DB는 직접 조회하지 않는다.
+1. 뉴스는 후보를 찾기 위해 항상 사전을 연다. 공시는 `company_candidates`가 비면 사전을 열지 않는다. 후보가 없으면 대조 행 저장을 생략한다.
+2. 워커는 문서마다 [종목 사전](../stock-dictionary.md)의 활성 버전 하나를 열어 후보를 찾고 모든 후보를 대조한다. 문서를 처리하는 동안 백엔드를 부르지 않는다. 사전은 별도의 갱신 작업이 기존 [종목 검색 API](https://github.com/jungle4team/backend/blob/develop/docs/stocks.md)와 검수한 별칭으로 만든다. 백엔드 DB는 직접 조회하지 않는다.
 3. 기준일은 문서를 발행한 한국 날짜다. `published_at`이 null인 공시는 `receipt_date`를 쓴다. 처리한 날짜를 쓰지 않는다.
 4. `stock_code`가 있는 후보(공시)는 코드로 찾는다. `corp_name`은 법인명이라 종목명과 다를 수 있으므로(`현대자동차`와 `현대차`) 이름이 다르다는 이유만으로 보류하지 않는다. 그 이름이 다른 종목을 가리키면 보류한다. 이때 기준일에 확인된 이름을 먼저 비교하므로, 시점을 확인하지 못한 별칭은 확인된 이름과의 충돌을 지우지 못한다. DART의 8자리 `corp_code`는 기업 고유번호로 보존한다.
 5. `stock_code`가 없으면 `name`을 정식명과 검수한 별칭에서 찾는다. 공백과 영문 대소문자를 무시하고 이름 전체가 같아야 한다.
@@ -187,12 +187,12 @@ AI 워커가 문서 한 버전으로 `app.news.schemas`의 요청 객체를 만�
 | 소유자 · 테이블 | 주요 컬럼 | 고유성 |
 | --- | --- | --- |
 | 수집기 · `pipeline.outbox` | `event_id uuid PK`, 원문 키, `event_type text`, 두 모드, `payload jsonb`, `created_at timestamptz`, `published_at timestamptz null` | `(source, document_id, document_version, event_type)` |
-| AI · `normalized_documents` | `normalized_id uuid PK`, 원문 키, 두 모드, `normalizer_version text`, `body_hash char(64)`, `result jsonb`(B의 전체 정제 결과), `title text`, `publisher text`, `original_url text`, `published_date date`, `published_at timestamptz null`, `body_text text`, `created_at timestamptz` | `(source, document_id, document_version, normalizer_version)` |
+| AI · `normalized_documents` | `normalized_id uuid PK`, 원문 키, 두 모드, `normalizer_version text`, `body_hash char(64)`, `result jsonb`(B의 전체 정제 결과), `title text`, `publisher text`, `original_url text`, `published_date date`, `published_at timestamptz null`, `body_text text`, `dictionary_version text null`, `match_rule text null`, `created_at timestamptz` | `(source, document_id, document_version, normalizer_version)` |
 | AI · `document_company_matches` | `normalized_id uuid FK`, `candidate_index integer`, `status text`, `checked_at timestamptz`, `stock_id bigint null`, `symbol text null`, `market text null` | `(normalized_id, candidate_index)` |
 | AI · `document_work` | 원문 키, `stage text`, `processor_version text`, `completed_at timestamptz` | `(source, document_id, document_version, stage, processor_version)` |
 | AI · `document_outbox` | 수집기 Outbox와 같은 전송 필드, `normalized_id uuid FK` | `(normalized_id, event_type)` |
 
-`title`부터 `body_text`까지는 백엔드가 목록과 상세에 보이는 값이며 정제본과 한 트랜잭션에 저장한다. 뉴스는 원문의 `title`, `publisher`, `url`, `published_at`을 쓰고, 제목은 HTML 문자 참조를 풀고 공백을 하나로 줄인다. 공시의 제목은 `corp_name`과 `report_name`을 이어 공백을 줄인 값, 매체는 `OpenDART`, 주소는 `https://dart.fss.or.kr/dsaf001/main.do?rcpNo={document_id}`다. `published_date`는 발행 시각의 한국 날짜이며 시각이 없는 공시는 접수일이다. `body_text`는 `body_hash`를 계산한 문자열과 같다.
+`title`부터 `body_text`까지는 백엔드가 목록과 상세에 보이는 값이며 정제본과 한 트랜잭션에 저장한다. 뉴스는 원문의 `title`, `publisher`, `url`, `published_at`을 쓰고, 제목은 HTML 문자 참조를 풀고 공백을 하나로 줄인다. 공시의 제목은 `corp_name`과 `report_name`을 이어 공백을 줄인 값, 매체는 `OpenDART`, 주소는 `https://dart.fss.or.kr/dsaf001/main.do?rcpNo={document_id}`다. `published_date`는 발행 시각의 한국 날짜이며 시각이 없는 공시는 접수일이다. `body_text`는 `body_hash`를 계산한 문자열과 같다. `dictionary_version`과 `match_rule`은 뉴스의 기업 후보를 찾은 사전 버전과 탐색 규칙이며 공시는 null이다.
 
 백엔드는 테이블 대신 View `ai.briefing_documents_v1`을 읽는다. 컬럼은 `normalized_id`, `source`, `document_id`, `document_version`, `document_type`, `publisher`, `title`, `original_url`, `published_date`, `published_at`, `body_text`, `original_filing_id`, `symbols text[]`다. 문서(`source`, `document_id`)마다 최신 원문 버전의 가장 최근 정제본 한 행이며, 그 행에 제목이 없으면(위 컬럼이 생기기 전 저장) 문서를 뺀다. `original_filing_id`는 정정 공시가 가리키는 원 접수번호다(접두어 없음). `symbols`는 `MATCHED` 종목 코드를 중복 없이 담고 없으면 빈 배열이다. 직접 관련성 판정([ai#50](https://github.com/jungle4team/ai/issues/50)) 전이라 언급만 된 종목도 들어간다. 컬럼을 바꾸거나 빼야 하면 `v2`를 만든다.
 
