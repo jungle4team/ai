@@ -1,0 +1,635 @@
+{
+  "synthetic": true,
+  "documents": [
+    {
+      "normalized_id": "00000000-0000-4000-8000-000000000001",
+      "dictionary_version": "dict-test-01",
+      "permitted_for_training": true,
+      "raw_input": {
+        "title": "합성 기사 1",
+        "publisher": "가상일보",
+        "url": "https://example.invalid/split/1",
+        "published_at": "2026-01-05T01:00:00Z",
+        "content": "가상에너지솔루션이 배터리 공장 증설을 결정했다."
+      },
+      "result": {
+        "schema_version": 1,
+        "request_id": "00000000-0000-4000-9000-000000000001",
+        "normalizer_version": "norm-test-02",
+        "raw_ref": {
+          "source": "PUBLISHER",
+          "document_type": "NEWS",
+          "document_id": "101",
+          "document_version": 1
+        },
+        "blocks": [
+          {
+            "kind": "paragraph",
+            "section_path": [],
+            "text": "가상에너지솔루션이 배터리 공장 증설을 결정했다.",
+            "locator": {
+              "start": 0,
+              "end": 26
+            }
+          }
+        ],
+        "body_hash": "9e716048c52225706a5f963c0ed2b4d34a8eeceb69b1b8df3b5038fa32c11987",
+        "company_candidates": [
+          {
+            "name": "가상에너지솔루션",
+            "corp_code": null,
+            "stock_code": null,
+            "block_index": 0
+          }
+        ],
+        "disclosure": null
+      },
+      "candidate_details": [
+        {
+          "candidate_index": 0,
+          "status": "MATCHED",
+          "stock_id": 101,
+          "symbol": "0001A0",
+          "market": "KOSPI",
+          "canonical_name": "가상에너지솔루션"
+        }
+      ],
+      "event_group": "factory"
+    },
+    {
+      "normalized_id": "00000000-0000-4000-8000-000000000002",
+      "dictionary_version": "dict-test-01",
+      "permitted_for_training": true,
+      "raw_input": {
+        "title": "합성 기사 2",
+        "publisher": "모형신문",
+        "url": "https://example.invalid/split/2",
+        "published_at": "2026-01-06T01:00:00Z",
+        "content": "가상에너지솔루션이 배터리 공장 증설을 결정했다."
+      },
+      "result": {
+        "schema_version": 1,
+        "request_id": "00000000-0000-4000-9000-000000000002",
+        "normalizer_version": "norm-test-02",
+        "raw_ref": {
+          "source": "PUBLISHER",
+          "document_type": "NEWS",
+          "document_id": "102",
+          "document_version": 1
+        },
+        "blocks": [
+          {
+            "kind": "paragraph",
+            "section_path": [],
+            "text": "가상에너지솔루션이 배터리 공장 증설을 결정했다.",
+            "locator": {
+              "start": 0,
+              "end": 26
+            }
+          }
+        ],
+        "body_hash": "9e716048c52225706a5f963c0ed2b4d34a8eeceb69b1b8df3b5038fa32c11987",
+        "company_candidates": [
+          {
+            "name": "가상에너지솔루션",
+            "corp_code": null,
+            "stock_code": null,
+            "block_index": 0
+          }
+        ],
+        "disclosure": null
+      },
+      "candidate_details": [
+        {
+          "candidate_index": 0,
+          "status": "MATCHED",
+          "stock_id": 101,
+          "symbol": "0001A0",
+          "market": "KOSPI",
+          "canonical_name": "가상에너지솔루션"
+        }
+      ]
+    },
+    {
+      "normalized_id": "00000000-0000-4000-8000-000000000003",
+      "dictionary_version": "dict-test-01",
+      "permitted_for_training": true,
+      "raw_input": {
+        "title": "합성 기사 3",
+        "publisher": "가상일보",
+        "url": "https://example.invalid/split/3",
+        "published_at": "2026-01-20T01:00:00Z",
+        "content": "예시전자가 분기 실적을 발표했다."
+      },
+      "result": {
+        "schema_version": 1,
+        "request_id": "00000000-0000-4000-9000-000000000003",
+        "normalizer_version": "norm-test-02",
+        "raw_ref": {
+          "source": "PUBLISHER",
+          "document_type": "NEWS",
+          "document_id": "103",
+          "document_version": 1
+        },
+        "blocks": [
+          {
+            "kind": "paragraph",
+            "section_path": [],
+            "text": "예시전자가 분기 실적을 발표했다.",
+            "locator": {
+              "start": 0,
+              "end": 18
+            }
+          }
+        ],
+        "body_hash": "972c48a4f362f6c5f1e353bf0dc16721dc22912fe31ee80b92ef978f49c5071c",
+        "company_candidates": [
+          {
+            "name": "예시전자",
+            "corp_code": null,
+            "stock_code": null,
+            "block_index": 0
+          }
+        ],
+        "disclosure": null
+      },
+      "candidate_details": [
+        {
+          "candidate_index": 0,
+          "status": "MATCHED",
+          "stock_id": 102,
+          "symbol": "000205",
+          "market": "KOSPI",
+          "canonical_name": "예시전자"
+        }
+      ],
+      "event_group": "earnings"
+    },
+    {
+      "normalized_id": "00000000-0000-4000-8000-000000000004",
+      "dictionary_version": "dict-test-01",
+      "permitted_for_training": true,
+      "raw_input": {
+        "title": "합성 기사 4",
+        "publisher": "가상일보",
+        "url": "https://example.invalid/split/4",
+        "published_at": "2026-02-10T01:00:00Z",
+        "content": "모형모빌리티가 공급 계약을 체결했다."
+      },
+      "result": {
+        "schema_version": 1,
+        "request_id": "00000000-0000-4000-9000-000000000004",
+        "normalizer_version": "norm-test-02",
+        "raw_ref": {
+          "source": "PUBLISHER",
+          "document_type": "NEWS",
+          "document_id": "104",
+          "document_version": 1
+        },
+        "blocks": [
+          {
+            "kind": "paragraph",
+            "section_path": [],
+            "text": "모형모빌리티가 공급 계약을 체결했다.",
+            "locator": {
+              "start": 0,
+              "end": 20
+            }
+          }
+        ],
+        "body_hash": "c6e29267a1fba90e7e0fdc22b715d6296abccbd3dff615303588854431c5da29",
+        "company_candidates": [
+          {
+            "name": "모형모빌리티",
+            "corp_code": null,
+            "stock_code": null,
+            "block_index": 0
+          }
+        ],
+        "disclosure": null
+      },
+      "candidate_details": [
+        {
+          "candidate_index": 0,
+          "status": "MATCHED",
+          "stock_id": 103,
+          "symbol": "000903",
+          "market": "KOSDAQ",
+          "canonical_name": "모형모빌리티"
+        }
+      ],
+      "event_group": "contract"
+    },
+    {
+      "normalized_id": "00000000-0000-4000-8000-000000000005",
+      "dictionary_version": "dict-test-01",
+      "permitted_for_training": true,
+      "raw_input": {
+        "title": "합성 기사 5",
+        "publisher": "가상일보",
+        "url": "https://example.invalid/split/5",
+        "published_at": "2026-02-11T01:00:00Z",
+        "content": "업계는 예시전자의 과거 계약을 함께 거론했다."
+      },
+      "result": {
+        "schema_version": 1,
+        "request_id": "00000000-0000-4000-9000-000000000005",
+        "normalizer_version": "norm-test-02",
+        "raw_ref": {
+          "source": "PUBLISHER",
+          "document_type": "NEWS",
+          "document_id": "105",
+          "document_version": 1
+        },
+        "blocks": [
+          {
+            "kind": "paragraph",
+            "section_path": [],
+            "text": "업계는 예시전자의 과거 계약을 함께 거론했다.",
+            "locator": {
+              "start": 0,
+              "end": 25
+            }
+          }
+        ],
+        "body_hash": "0974ec8e6cd0c90832e3f0cef014633a74b22e40d475c6edb38dd6b215240551",
+        "company_candidates": [
+          {
+            "name": "예시전자",
+            "corp_code": null,
+            "stock_code": null,
+            "block_index": 0
+          }
+        ],
+        "disclosure": null
+      },
+      "candidate_details": [
+        {
+          "candidate_index": 0,
+          "status": "MATCHED",
+          "stock_id": 102,
+          "symbol": "000205",
+          "market": "KOSPI",
+          "canonical_name": "예시전자"
+        }
+      ],
+      "event_group": "contract"
+    },
+    {
+      "normalized_id": "00000000-0000-4000-8000-000000000006",
+      "dictionary_version": "dict-test-01",
+      "permitted_for_training": true,
+      "raw_input": {
+        "title": "합성 기사 6",
+        "publisher": "가상일보",
+        "url": "https://example.invalid/split/6",
+        "published_at": "2026-03-01T01:00:00Z",
+        "content": "모형모빌리티가 자발적 리콜을 시작했다."
+      },
+      "result": {
+        "schema_version": 1,
+        "request_id": "00000000-0000-4000-9000-000000000006",
+        "normalizer_version": "norm-test-02",
+        "raw_ref": {
+          "source": "PUBLISHER",
+          "document_type": "NEWS",
+          "document_id": "106",
+          "document_version": 1
+        },
+        "blocks": [
+          {
+            "kind": "paragraph",
+            "section_path": [],
+            "text": "모형모빌리티가 자발적 리콜을 시작했다.",
+            "locator": {
+              "start": 0,
+              "end": 21
+            }
+          }
+        ],
+        "body_hash": "eb5289a0e01d443f6ae3bd6dd6b2fddef95435400f7f3c8013d3fd1a36bc2238",
+        "company_candidates": [
+          {
+            "name": "모형모빌리티",
+            "corp_code": null,
+            "stock_code": null,
+            "block_index": 0
+          }
+        ],
+        "disclosure": null
+      },
+      "candidate_details": [
+        {
+          "candidate_index": 0,
+          "status": "MATCHED",
+          "stock_id": 103,
+          "symbol": "000903",
+          "market": "KOSDAQ",
+          "canonical_name": "모형모빌리티"
+        }
+      ],
+      "event_group": "recall"
+    },
+    {
+      "normalized_id": "00000000-0000-4000-8000-000000000007",
+      "dictionary_version": "dict-test-01",
+      "permitted_for_training": true,
+      "raw_input": {
+        "title": "합성 기사 7",
+        "publisher": "가상일보",
+        "url": "https://example.invalid/split/7",
+        "published_at": "2026-03-15T01:00:00Z",
+        "content": "부품 수요가 늘면 예시전자의 주문도 늘 전망이다."
+      },
+      "result": {
+        "schema_version": 1,
+        "request_id": "00000000-0000-4000-9000-000000000007",
+        "normalizer_version": "norm-test-02",
+        "raw_ref": {
+          "source": "PUBLISHER",
+          "document_type": "NEWS",
+          "document_id": "107",
+          "document_version": 1
+        },
+        "blocks": [
+          {
+            "kind": "paragraph",
+            "section_path": [],
+            "text": "부품 수요가 늘면 예시전자의 주문도 늘 전망이다.",
+            "locator": {
+              "start": 0,
+              "end": 27
+            }
+          }
+        ],
+        "body_hash": "f4d65613cc316fa6dc7fb98691d3fb396bf7bb77c905a650e952abc33bfb0f88",
+        "company_candidates": [
+          {
+            "name": "예시전자",
+            "corp_code": null,
+            "stock_code": null,
+            "block_index": 0
+          }
+        ],
+        "disclosure": null
+      },
+      "candidate_details": [
+        {
+          "candidate_index": 0,
+          "status": "MATCHED",
+          "stock_id": 102,
+          "symbol": "000205",
+          "market": "KOSPI",
+          "canonical_name": "예시전자"
+        }
+      ],
+      "event_group": "outlook"
+    },
+    {
+      "normalized_id": "00000000-0000-4000-8000-000000000008",
+      "dictionary_version": "dict-test-01",
+      "permitted_for_training": true,
+      "raw_input": {
+        "title": "합성 기사 8",
+        "publisher": "가상일보",
+        "url": "https://example.invalid/split/8",
+        "published_at": "2026-01-10T01:00:00Z",
+        "content": "예시전자가 특허 소송을 제기했다."
+      },
+      "result": {
+        "schema_version": 1,
+        "request_id": "00000000-0000-4000-9000-000000000008",
+        "normalizer_version": "norm-test-02",
+        "raw_ref": {
+          "source": "PUBLISHER",
+          "document_type": "NEWS",
+          "document_id": "108",
+          "document_version": 1
+        },
+        "blocks": [
+          {
+            "kind": "paragraph",
+            "section_path": [],
+            "text": "예시전자가 특허 소송을 제기했다.",
+            "locator": {
+              "start": 0,
+              "end": 18
+            }
+          }
+        ],
+        "body_hash": "6b5c19f426128faf60b3a0a58e0b4b98a548589bd3485e3aeef959854ad1254a",
+        "company_candidates": [
+          {
+            "name": "예시전자",
+            "corp_code": null,
+            "stock_code": null,
+            "block_index": 0
+          }
+        ],
+        "disclosure": null
+      },
+      "candidate_details": [
+        {
+          "candidate_index": 0,
+          "status": "MATCHED",
+          "stock_id": 102,
+          "symbol": "000205",
+          "market": "KOSPI",
+          "canonical_name": "예시전자"
+        }
+      ],
+      "event_group": "lawsuit"
+    },
+    {
+      "normalized_id": "00000000-0000-4000-8000-000000000009",
+      "dictionary_version": "dict-test-01",
+      "permitted_for_training": true,
+      "raw_input": {
+        "title": "합성 기사 9",
+        "publisher": "가상일보",
+        "url": "https://example.invalid/split/9",
+        "published_at": "2026-03-20T01:00:00Z",
+        "content": "예시전자의 특허 소송 첫 재판이 열렸다."
+      },
+      "result": {
+        "schema_version": 1,
+        "request_id": "00000000-0000-4000-9000-000000000009",
+        "normalizer_version": "norm-test-02",
+        "raw_ref": {
+          "source": "PUBLISHER",
+          "document_type": "NEWS",
+          "document_id": "109",
+          "document_version": 1
+        },
+        "blocks": [
+          {
+            "kind": "paragraph",
+            "section_path": [],
+            "text": "예시전자의 특허 소송 첫 재판이 열렸다.",
+            "locator": {
+              "start": 0,
+              "end": 22
+            }
+          }
+        ],
+        "body_hash": "2d3bb4e540a0e4e5d322c47fd705cf4d5ff65944c6d42da054612a1843c4ac39",
+        "company_candidates": [
+          {
+            "name": "예시전자",
+            "corp_code": null,
+            "stock_code": null,
+            "block_index": 0
+          }
+        ],
+        "disclosure": null
+      },
+      "candidate_details": [
+        {
+          "candidate_index": 0,
+          "status": "MATCHED",
+          "stock_id": 102,
+          "symbol": "000205",
+          "market": "KOSPI",
+          "canonical_name": "예시전자"
+        }
+      ],
+      "event_group": "lawsuit"
+    },
+    {
+      "normalized_id": "00000000-0000-4000-8000-000000000010",
+      "dictionary_version": "dict-test-01",
+      "permitted_for_training": true,
+      "raw_input": {
+        "title": "합성 기사 10",
+        "publisher": "가상일보",
+        "url": "https://example.invalid/split/10",
+        "published_at": "2026-03-25T01:00:00Z",
+        "content": "가상에너지솔루션이 채용 계획을 밝혔다."
+      },
+      "result": {
+        "schema_version": 1,
+        "request_id": "00000000-0000-4000-9000-000000000010",
+        "normalizer_version": "norm-test-02",
+        "raw_ref": {
+          "source": "PUBLISHER",
+          "document_type": "NEWS",
+          "document_id": "110",
+          "document_version": 1
+        },
+        "blocks": [
+          {
+            "kind": "paragraph",
+            "section_path": [],
+            "text": "가상에너지솔루션이 채용 계획을 밝혔다.",
+            "locator": {
+              "start": 0,
+              "end": 21
+            }
+          }
+        ],
+        "body_hash": "cc36893399f7988582b188670d5547dc4c6138f591bcd667ff727b9cda347b2f",
+        "company_candidates": [
+          {
+            "name": "가상에너지솔루션",
+            "corp_code": null,
+            "stock_code": null,
+            "block_index": 0
+          }
+        ],
+        "disclosure": null
+      },
+      "candidate_details": [
+        {
+          "candidate_index": 0,
+          "status": "MATCHED",
+          "stock_id": 101,
+          "symbol": "0001A0",
+          "market": "KOSPI",
+          "canonical_name": "가상에너지솔루션"
+        }
+      ]
+    }
+  ],
+  "reviews": [
+    {
+      "review_id": "split-rv-1",
+      "normalized_id": "00000000-0000-4000-8000-000000000001",
+      "candidate_index": 0,
+      "decision": "CONFIRMED",
+      "label": "DIRECT",
+      "reason": "합성 검수"
+    },
+    {
+      "review_id": "split-rv-2",
+      "normalized_id": "00000000-0000-4000-8000-000000000002",
+      "candidate_index": 0,
+      "decision": "CONFIRMED",
+      "label": "DIRECT",
+      "reason": "합성 검수"
+    },
+    {
+      "review_id": "split-rv-3",
+      "normalized_id": "00000000-0000-4000-8000-000000000003",
+      "candidate_index": 0,
+      "decision": "CONFIRMED",
+      "label": "DIRECT",
+      "reason": "합성 검수"
+    },
+    {
+      "review_id": "split-rv-4",
+      "normalized_id": "00000000-0000-4000-8000-000000000004",
+      "candidate_index": 0,
+      "decision": "CONFIRMED",
+      "label": "DIRECT",
+      "reason": "합성 검수"
+    },
+    {
+      "review_id": "split-rv-5",
+      "normalized_id": "00000000-0000-4000-8000-000000000005",
+      "candidate_index": 0,
+      "decision": "CONFIRMED",
+      "label": "MENTION",
+      "reason": "합성 검수"
+    },
+    {
+      "review_id": "split-rv-6",
+      "normalized_id": "00000000-0000-4000-8000-000000000006",
+      "candidate_index": 0,
+      "decision": "CONFIRMED",
+      "label": "DIRECT",
+      "reason": "합성 검수"
+    },
+    {
+      "review_id": "split-rv-7",
+      "normalized_id": "00000000-0000-4000-8000-000000000007",
+      "candidate_index": 0,
+      "decision": "CONFIRMED",
+      "label": "INDIRECT",
+      "reason": "합성 검수"
+    },
+    {
+      "review_id": "split-rv-8",
+      "normalized_id": "00000000-0000-4000-8000-000000000008",
+      "candidate_index": 0,
+      "decision": "CONFIRMED",
+      "label": "DIRECT",
+      "reason": "합성 검수"
+    },
+    {
+      "review_id": "split-rv-9",
+      "normalized_id": "00000000-0000-4000-8000-000000000009",
+      "candidate_index": 0,
+      "decision": "CONFIRMED",
+      "label": "DIRECT",
+      "reason": "합성 검수"
+    },
+    {
+      "review_id": "split-rv-10",
+      "normalized_id": "00000000-0000-4000-8000-000000000010",
+      "candidate_index": 0,
+      "decision": "CONFIRMED",
+      "label": "DIRECT",
+      "reason": "합성 검수"
+    }
+  ]
+}

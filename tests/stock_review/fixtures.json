@@ -1,0 +1,219 @@
+{
+  "fixture_version": 1,
+  "synthetic": true,
+  "documents": [
+    {
+      "normalized_id": "00000000-0000-4000-8000-000000000001",
+      "dictionary_version": "dict-test-01",
+      "event_group": "demo-event-1",
+      "permitted_for_training": true,
+      "raw_input": {
+        "title": "가상엔솔 신규 공장 착공",
+        "publisher": "가상일보",
+        "url": "https://example.invalid/news/1",
+        "published_at": "2026-12-30T01:00:00Z",
+        "content": "가상엔솔이 새 공장을 착공했다.\n투자액은 예시전자의 지난해 사례와 비슷하다."
+      },
+      "result": {
+        "schema_version": 1,
+        "request_id": "00000000-0000-4000-8000-000000000501",
+        "normalizer_version": "norm-test-02",
+        "raw_ref": {
+          "source": "PUBLISHER",
+          "document_type": "NEWS",
+          "document_id": "1",
+          "document_version": 1
+        },
+        "blocks": [
+          {
+            "kind": "paragraph",
+            "section_path": [],
+            "text": "가상엔솔이 새 공장을 착공했다.",
+            "locator": {
+              "start": 0,
+              "end": 17
+            }
+          },
+          {
+            "kind": "paragraph",
+            "section_path": [],
+            "text": "투자액은 예시전자의 지난해 사례와 비슷하다.",
+            "locator": {
+              "start": 18,
+              "end": 42
+            }
+          }
+        ],
+        "body_hash": "c7660fefe3007701bc7453d0dc217a98bdcf82103b98a6a2048f87154aa31173",
+        "company_candidates": [
+          {
+            "name": "가상엔솔",
+            "corp_code": null,
+            "stock_code": null,
+            "block_index": 0
+          },
+          {
+            "name": "예시전자",
+            "corp_code": null,
+            "stock_code": null,
+            "block_index": 1
+          }
+        ],
+        "disclosure": null
+      },
+      "candidate_details": [
+        {
+          "candidate_index": 0,
+          "evidence": {
+            "surface": "가상엔솔",
+            "block_index": 0,
+            "start": 0,
+            "end": 4
+          },
+          "status": "MATCHED",
+          "stock_id": 101,
+          "symbol": "0001A0",
+          "market": "KOSPI",
+          "canonical_name": "가상에너지솔루션"
+        },
+        {
+          "candidate_index": 1,
+          "evidence": {
+            "surface": "예시전자",
+            "block_index": 1,
+            "start": 5,
+            "end": 9
+          },
+          "status": "MATCHED",
+          "stock_id": 102,
+          "symbol": "000205",
+          "market": "KOSPI",
+          "canonical_name": "예시전자"
+        }
+      ]
+    },
+    {
+      "normalized_id": "00000000-0000-4000-8000-000000000002",
+      "dictionary_version": "dict-test-01",
+      "event_group": "demo-event-2",
+      "permitted_for_training": true,
+      "raw_input": {
+        "title": "모형모빌리티 공급 계약",
+        "publisher": "가상일보",
+        "url": "https://example.invalid/news/2",
+        "published_at": "2026-12-30T01:00:00Z",
+        "content": "모형모빌리티가 신규 공급 계약을 체결했다."
+      },
+      "result": {
+        "schema_version": 1,
+        "request_id": "00000000-0000-4000-8000-000000000502",
+        "normalizer_version": "norm-test-02",
+        "raw_ref": {
+          "source": "PUBLISHER",
+          "document_type": "NEWS",
+          "document_id": "2",
+          "document_version": 1
+        },
+        "blocks": [
+          {
+            "kind": "paragraph",
+            "section_path": [],
+            "text": "모형모빌리티가 신규 공급 계약을 체결했다.",
+            "locator": {
+              "start": 0,
+              "end": 23
+            }
+          }
+        ],
+        "body_hash": "3901f5658a9abb297499184a4d5151d5c7e663e7309ff66456a76751f4378227",
+        "company_candidates": [],
+        "disclosure": null
+      },
+      "candidate_details": []
+    }
+  ],
+  "predictions": [
+    {
+      "normalized_id": "00000000-0000-4000-8000-000000000001",
+      "candidate_index": 0,
+      "rule_version": "rule-test-01",
+      "predicted": "DIRECT",
+      "reason": "synthetic-signal",
+      "predicted_at": "2026-12-30T01:03:00Z"
+    },
+    {
+      "normalized_id": "00000000-0000-4000-8000-000000000001",
+      "candidate_index": 1,
+      "rule_version": "rule-test-01",
+      "predicted": "DIRECT",
+      "reason": "synthetic-signal",
+      "predicted_at": "2026-12-30T01:03:00Z"
+    }
+  ],
+  "reviews": [
+    {
+      "review_id": "rv-1",
+      "normalized_id": "00000000-0000-4000-8000-000000000001",
+      "candidate_index": 0,
+      "decision": "CONFIRMED",
+      "label": "DIRECT",
+      "reason": "신규 공장 착공 주체"
+    },
+    {
+      "review_id": "rv-2",
+      "normalized_id": "00000000-0000-4000-8000-000000000001",
+      "candidate_index": 1,
+      "decision": "CONFIRMED",
+      "label": "MENTION",
+      "reason": "과거 투자 사례와 비교"
+    },
+    {
+      "review_id": "rv-3",
+      "normalized_id": "00000000-0000-4000-8000-000000000002",
+      "candidate_index": null,
+      "manual_candidate_id": "manual-1",
+      "evidence": {
+        "surface": "모형모빌리티",
+        "block_index": 0,
+        "start": 0,
+        "end": 6
+      },
+      "verified_stock": {
+        "stock_id": 103,
+        "symbol": "000903",
+        "market": "KOSDAQ",
+        "canonical_name": "모형모빌리티"
+      },
+      "decision": "CONFIRMED",
+      "label": "DIRECT",
+      "reason": "추출 누락. 공급 계약 당사자 직접 확인"
+    }
+  ],
+  "expected_review": {
+    "document_count": 2,
+    "automatic_candidates": 2,
+    "originally_empty_documents": 1,
+    "manual_additions": 1,
+    "rule_predictions": 2,
+    "corrected_predictions": 1,
+    "export_before_review": 0,
+    "approved_pairs": 3,
+    "labels": {
+      "DIRECT": 2,
+      "MENTION": 1
+    },
+    "approved_pairs_after_ten_replays": 3
+  },
+  "document_reviews": [
+    {
+      "review_id": "dr-1",
+      "normalized_id": "00000000-0000-4000-8000-000000000001",
+      "complete": true
+    },
+    {
+      "review_id": "dr-2",
+      "normalized_id": "00000000-0000-4000-8000-000000000002",
+      "complete": true
+    }
+  ]
+}
