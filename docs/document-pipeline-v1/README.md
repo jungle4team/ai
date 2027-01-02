@@ -187,10 +187,12 @@ AI 워커가 문서 한 버전으로 `app.news.schemas`의 요청 객체를 만�
 | 소유자 · 테이블 | 주요 컬럼 | 고유성 |
 | --- | --- | --- |
 | 수집기 · `pipeline.outbox` | `event_id uuid PK`, 원문 키, `event_type text`, 두 모드, `payload jsonb`, `created_at timestamptz`, `published_at timestamptz null` | `(source, document_id, document_version, event_type)` |
-| AI · `normalized_documents` | `normalized_id uuid PK`, 원문 키, 두 모드, `normalizer_version text`, `body_hash char(64)`, `result jsonb`(B의 전체 정제 결과), `created_at timestamptz` | `(source, document_id, document_version, normalizer_version)` |
+| AI · `normalized_documents` | `normalized_id uuid PK`, 원문 키, 두 모드, `normalizer_version text`, `body_hash char(64)`, `result jsonb`(B의 전체 정제 결과), `title text`, `publisher text`, `original_url text`, `published_date date`, `published_at timestamptz null`, `body_text text`, `created_at timestamptz` | `(source, document_id, document_version, normalizer_version)` |
 | AI · `document_company_matches` | `normalized_id uuid FK`, `candidate_index integer`, `status text`, `checked_at timestamptz`, `stock_id bigint null`, `symbol text null`, `market text null` | `(normalized_id, candidate_index)` |
 | AI · `document_work` | 원문 키, `stage text`, `processor_version text`, `completed_at timestamptz` | `(source, document_id, document_version, stage, processor_version)` |
 | AI · `document_outbox` | 수집기 Outbox와 같은 전송 필드, `normalized_id uuid FK` | `(normalized_id, event_type)` |
+
+`title`부터 `body_text`까지는 백엔드가 목록과 상세에 보이는 값이며 정제본과 한 트랜잭션에 저장한다. 뉴스는 원문의 `title`, `publisher`, `url`, `published_at`을 쓰고, 제목은 HTML 문자 참조를 풀고 공백을 하나로 줄인다. 공시의 제목은 `corp_name`과 `report_name`을 이어 공백을 줄인 값, 매체는 `OpenDART`, 주소는 `https://dart.fss.or.kr/dsaf001/main.do?rcpNo={document_id}`다. `published_date`는 발행 시각의 한국 날짜이며 시각이 없는 공시는 접수일이다. `body_text`는 `body_hash`를 계산한 문자열과 같다.
 
 `source`, `document_id`, `document_type`, 두 모드는 text, `document_version`은 양의 integer다. 수집 이력과 발행 완료 시각은 null을 허용한다. `candidate_index`는 정제 결과의 `company_candidates` 배열에서 0부터 센 순번이다. 종목 식별자 세 필드는 `MATCHED`일 때만 채운다. `stock_id`에는 외부 DB를 향한 외래 키를 두지 않는다. `payload`는 실제 Kafka 값이다. 정규화 작업의 `processor_version`은 `normalizer_version`이다. 후속 작업은 정제 버전과 해당 처리기 버전을 함께 식별한다.
 

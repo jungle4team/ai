@@ -66,8 +66,9 @@ def test_ack_loss_then_recovery(worker_dsn, monkeypatch):
     monkeypatch.setenv("DART_ARCHIVE_ROOT", str(docs / "dart"))
     case = json.loads((docs / "examples.json").read_text())["dart_correction"]
     event = Collected.model_validate(case["collected"])
-    result = normalize(event, case["request"]["input"])
-    Store(worker_dsn).save(event, result, [Match(0, "AMBIGUOUS")])
+    raw = case["request"]["input"]
+    result = normalize(event, raw)
+    Store(worker_dsn).save(event, raw, result, [Match(0, "AMBIGUOUS")])
     deliveries = []
 
     def send(topic, key, value):

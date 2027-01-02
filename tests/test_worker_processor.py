@@ -92,8 +92,9 @@ def test_dictionary_outage_to_dlt_and_replay(inputs, dictionary, monkeypatch, co
     assert send.call_count == 1
     publish(dictionary)
     job.handle(record(replay=dlt), replay=True)
-    saved, result, matches = store.save.call_args.args
+    saved, raw, result, matches = store.save.call_args.args
     assert saved.model_dump() == INITIAL["collected"]
+    assert raw == INITIAL["request"]["input"]
     assert result.model_dump() == INITIAL["response"]
     assert matches[0].status == "AMBIGUOUS"
 
@@ -202,13 +203,17 @@ def test_synthetic_corpus_and_correction(worker_dsn, inputs, dictionary, monkeyp
             job.handle(record(CASES[name]))
     assert opened.call_count == 102  # 같은 문서를 다시 받으면 대조하지 않는다.
     with psycopg.connect(worker_dsn) as db:
-        rows = db.execute("SELECT source, document_id, result FROM ai.normalized_documents").fetchall()
+        rows = db.execute(
+            "SELECT source, document_id, result, publisher FROM ai.normalized_documents"
+        ).fetchall()
         assert len(rows) == 102
-        for src, doc_id, result in rows:
+        for src, doc_id, result, publisher in rows:
             if src == "DART":
+                assert publisher == "OpenDART"
                 case = CASES["dart_correction" if doc_id.endswith("2") else "dart_original"]
                 assert result == case["response"]
             else:
+                assert publisher == inputs[f"{src}:{doc_id}"]["publisher"]
                 for block, expected in zip(result["blocks"], LIVE["response"]["blocks"], strict=True):
                     assert block["text"] == expected["text"]
                     start, end = block["locator"]["start"], block["locator"]["end"]
