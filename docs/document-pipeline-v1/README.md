@@ -194,6 +194,8 @@ AI 워커가 문서 한 버전으로 `app.news.schemas`의 요청 객체를 만�
 
 `title`부터 `body_text`까지는 백엔드가 목록과 상세에 보이는 값이며 정제본과 한 트랜잭션에 저장한다. 뉴스는 원문의 `title`, `publisher`, `url`, `published_at`을 쓰고, 제목은 HTML 문자 참조를 풀고 공백을 하나로 줄인다. 공시의 제목은 `corp_name`과 `report_name`을 이어 공백을 줄인 값, 매체는 `OpenDART`, 주소는 `https://dart.fss.or.kr/dsaf001/main.do?rcpNo={document_id}`다. `published_date`는 발행 시각의 한국 날짜이며 시각이 없는 공시는 접수일이다. `body_text`는 `body_hash`를 계산한 문자열과 같다.
 
+백엔드는 테이블 대신 View `ai.briefing_documents_v1`을 읽는다. 컬럼은 `normalized_id`, `source`, `document_id`, `document_version`, `document_type`, `publisher`, `title`, `original_url`, `published_date`, `published_at`, `body_text`, `original_filing_id`, `symbols text[]`다. 문서(`source`, `document_id`)마다 최신 원문 버전의 가장 최근 정제본 한 행이며, 그 행에 제목이 없으면(위 컬럼이 생기기 전 저장) 문서를 뺀다. `original_filing_id`는 정정 공시가 가리키는 원 접수번호다(접두어 없음). `symbols`는 `MATCHED` 종목 코드를 중복 없이 담고 없으면 빈 배열이다. 직접 관련성 판정([ai#50](https://github.com/jungle4team/ai/issues/50)) 전이라 언급만 된 종목도 들어간다. 컬럼을 바꾸거나 빼야 하면 `v2`를 만든다.
+
 `source`, `document_id`, `document_type`, 두 모드는 text, `document_version`은 양의 integer다. 수집 이력과 발행 완료 시각은 null을 허용한다. `candidate_index`는 정제 결과의 `company_candidates` 배열에서 0부터 센 순번이다. 종목 식별자 세 필드는 `MATCHED`일 때만 채운다. `stock_id`에는 외부 DB를 향한 외래 키를 두지 않는다. `payload`는 실제 Kafka 값이다. 정규화 작업의 `processor_version`은 `normalizer_version`이다. 후속 작업은 정제 버전과 해당 처리기 버전을 함께 식별한다.
 
 1. **수집기**　원문 버전과 수집 Outbox를 함께 커밋한다. 동시 등록 충돌 시 먼저 등록한 이벤트 ID와 처리 경로를 보존한다. 전송 성공(`acks=all`) 뒤에만 발행 완료 시각을 채운다. 응답 유실 시 같은 이벤트를 다시 전송한다.

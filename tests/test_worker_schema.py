@@ -42,6 +42,7 @@ def create_public_tables_with_a_row(dsn):
         conn.execute(SQL)
     Store(dsn).save(*news(), MATCHES)
     with psycopg.connect(dsn) as conn:
+        conn.execute("DROP VIEW ai.briefing_documents_v1")  # 그때는 View도 없었다.
         for name in TABLES:
             conn.execute(f"ALTER TABLE ai.{name} SET SCHEMA public")
         conn.execute("DROP SCHEMA ai")
@@ -67,7 +68,8 @@ def test_migrate_adds_document_columns_to_existing_rows(document_db):
     Store(document_db).save(*news(), MATCHES)
     columns = ("title", "publisher", "original_url", "published_date", "published_at", "body_text")
     with psycopg.connect(document_db) as conn:
-        # 이 컬럼들이 없던 때의 표를 만든다.
+        # 이 컬럼들이 없던 때의 표를 만든다. 그때는 View도 없었다.
+        conn.execute("DROP VIEW ai.briefing_documents_v1")
         conn.execute(f"ALTER TABLE ai.normalized_documents DROP COLUMN {', DROP COLUMN '.join(columns)}")
     assert migrate(document_db).returncode == 0
     with psycopg.connect(document_db) as conn:

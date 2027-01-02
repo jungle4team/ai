@@ -76,3 +76,25 @@ CREATE TABLE IF NOT EXISTS document_outbox (
 CREATE INDEX IF NOT EXISTS document_outbox_pending
     ON document_outbox (processing_mode, created_at, event_id)
     WHERE published_at IS NULL;
+
+-- 백엔드가 읽는 유일한 창구(backend docs/briefing-news.md). 컬럼을 바꾸거나 빼려면 새 이름(v2)으로 만든다.
+-- 문서마다 최신 원문 버전의 가장 최근 정제본 1행. 그 행에 제목이 없으면(컬럼이 생기기 전 저장) 문서를 뺀다.
+-- symbols는 식별한 종목 전부다. 직접 관련성 판정(#50) 전이라 언급만 된 종목도 들어간다.
+CREATE OR REPLACE VIEW briefing_documents_v1 AS
+SELECT d.normalized_id, d.source, d.document_id, d.document_version, d.document_type,
+       d.publisher, d.title, d.original_url, d.published_date, d.published_at, d.body_text,
+       d.result -> 'disclosure' ->> 'original_filing_id' AS original_filing_id,
+       ARRAY(
+           SELECT DISTINCT m.symbol FROM document_company_matches m
+           WHERE m.normalized_id = d.normalized_id AND m.status = 'MATCHED'
+           ORDER BY m.symbol
+       ) AS symbols
+FROM normalized_documents d
+WHERE d.title IS NOT NULL
+  -- DISTINCT ON과 달리 백엔드의 날짜·종류 조건이 표까지 내려간다.
+  AND NOT EXISTS (
+      SELECT 1 FROM normalized_documents newer
+      WHERE newer.source = d.source AND newer.document_id = d.document_id
+        AND (newer.document_version, newer.created_at, newer.normalized_id)
+          > (d.document_version, d.created_at, d.normalized_id)
+  );
