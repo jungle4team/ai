@@ -15,11 +15,41 @@ from .aho_corasick import Automaton
 from .common import NormalizationError
 from .schemas import Candidate, NewsParagraph
 
-# 아래 경계·공백·겹침 규칙을 바꾸면 이 값을 올린다. 같은 사전이라도 결과가 달라진다.
-MATCH_RULE = "name-match-4"
+# 아래 탐색 규칙을 바꾸면 이 값을 올린다. 같은 사전이라도 결과가 달라진다.
+MATCH_RULE = "name-match-5"
 CACHED_MATCHERS = 2
 # 사전은 한 글자 별칭을 거부하지만 한 글자 정식명은 받는다. "원"이라는 상장사가 "100억 원"에 걸린다.
 MIN_KEY_LENGTH = 2
+
+# fold 검색 키별 추가 단서. 빈 튜플이면 이름 바로 옆의 표시만 인정한다.
+COMPANY_CLUES = {
+    "대상": ("청정원", "종가집", "대상웰라이프"),
+    "NEW": ("넥스트엔터테인먼트월드",),
+    "풍산": ("풍산홀딩스",),
+    "동서": ("동서식품",),
+    "사람인": ("사람인HR",),
+    **dict.fromkeys(
+        (
+            "남성 DB YTN SBS 진영 서한 영광 배럴 진도 태양 서산 신원 대원 전방 미래산업 레이 노을 나무가 혜인"
+        ).split(),
+        (),
+    ),
+}
+SYMBOL_MARK = re.compile(r" ?(?:\(([0-9A-Z]{6})(?:\.K[SQ])?\)|\[([0-9A-Z]{6})\])")
+PRICE_MARK = re.compile(r"\((?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)원 *[▲▼][^()]*\)")
+
+
+def _marked(text: str, start: int, end: int, result: Lookup) -> bool:
+    if text.endswith(("㈜", "(주)", "주식회사 "), 0, start) or text.startswith(("㈜", "(주)"), end):
+        return True
+    if PRICE_MARK.match(text, end):
+        return True
+    code = SYMBOL_MARK.match(text, end)
+    if not code:
+        return False
+    symbol = code.group(1) or code.group(2)
+    return any(stock.symbol == symbol for stock in (*result.candidates, *result.unverified))
+
 
 # 이름 앞뒤에 붙어 있으면 더 긴 다른 단어로 보는 글자. 한자(美, 株)는 넣지 않는다.
 WORD = "가-힣A-Za-z0-9"
@@ -88,7 +118,7 @@ class Mention:
     end: int
     surface: str
     lookup: Lookup  # 발행일 기준 조회 결과. 후보별 ID·정식명·시장·코드·근거가 들어 있다
-    candidate_index: int | None  # 그 날짜의 후보가 없는(EMPTY) 언급은 None
+    candidate_index: int | None  # EMPTY 또는 회사 단서가 없는 일반어는 None
 
 
 @dataclass(frozen=True)
@@ -162,6 +192,12 @@ class CompanyMatcher:
         indexes: dict[tuple, int] = {}
         lookups: dict[str, Lookup] = {}
         mentions = []
+        occurrences = []
+        clued = {
+            key
+            for key, words in COMPANY_CLUES.items()
+            if any(word in block.text for word in words for block in blocks)
+        }
 
         def look(surface: str) -> Lookup:
             if surface not in lookups:
@@ -174,21 +210,28 @@ class CompanyMatcher:
             ):
                 surface = block.text[start:end]
                 result = look(surface)
-                index = None
-                if result.outcome != "EMPTY":
-                    # 한 종목으로 확인되면 별칭·정식명을 합치고, 나머지는 같은 이름끼리만 합친다.
-                    group = (
-                        ("stock", result.candidates[0].stock_id)
-                        if result.outcome == "SINGLE"
-                        else ("name", result.key)
+                occurrences.append((block_index, start, end, result))
+                if result.key in COMPANY_CLUES and _marked(block.text, start, end, result):
+                    clued.add(result.key)
+
+        # 뒤 문단의 단서도 첫 언급에 적용한 뒤 본문 순서로 번호를 매긴다.
+        for block_index, start, end, result in occurrences:
+            surface = result.surface
+            index = None
+            if result.outcome != "EMPTY" and (result.key not in COMPANY_CLUES or result.key in clued):
+                # 한 종목으로 확인되면 별칭·정식명을 합치고, 나머지는 같은 이름끼리만 합친다.
+                group = (
+                    ("stock", result.candidates[0].stock_id)
+                    if result.outcome == "SINGLE"
+                    else ("name", result.key)
+                )
+                index = indexes.get(group)
+                if index is None:
+                    index = indexes[group] = len(candidates)
+                    candidates.append(
+                        Candidate(name=surface, corp_code=None, stock_code=None, block_index=block_index)
                     )
-                    index = indexes.get(group)
-                    if index is None:
-                        index = indexes[group] = len(candidates)
-                        candidates.append(
-                            Candidate(name=surface, corp_code=None, stock_code=None, block_index=block_index)
-                        )
-                mentions.append(Mention(block_index, start, end, surface, result, index))
+            mentions.append(Mention(block_index, start, end, surface, result, index))
         return CompanyMatches(self.dictionary.version, MATCH_RULE, tuple(candidates), tuple(mentions))
 
 
