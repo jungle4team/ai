@@ -30,16 +30,18 @@ def run(store: Store, analyzer: Analyzer, document_type: str, since: date, limit
         except Exception as exc:
             # 예외 메시지에는 본문이나 모델 응답이 섞일 수 있어 종류만 남긴다.
             error = type(exc).__name__
-            store.fail(document, analyzer.version, attempt, error)
+            # 멈춘 줄 알고 다른 실행이 가져갔으면 남기지 않는다. 그 문서의 결과는 그 실행의 것이다.
+            recorded = store.fail(document, analyzer.version, attempt, error)
             log.warning(
-                "analysis failed source=%s document_id=%s version=%s attempt=%s error=%s",
+                "analysis failed source=%s document_id=%s version=%s attempt=%s error=%s recorded=%s",
                 document.source,
                 document.document_id,
                 document.document_version,
                 attempt,
                 error,
+                recorded,
             )
-            counts["FAILED"] += 1
+            counts["FAILED" if recorded else "SKIPPED"] += 1
             continue
         counts["DONE" if saved else "SKIPPED"] += 1
     return counts

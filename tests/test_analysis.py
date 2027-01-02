@@ -1,6 +1,7 @@
 """문서 분석의 저장·선점 규칙(#78). 분석 함수는 가짜를 쓰고 LLM은 부르지 않는다."""
 
 import os
+import re
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -161,6 +162,18 @@ def test_list_taken_before_another_run_finished_does_not_call_twice(dsn, monkeyp
     assert rows(dsn) == [("DONE", 1)]
 
 
+def test_list_taken_before_another_run_failed_does_not_retry_at_once(dsn, monkeypatch):
+    store = Store(dsn)
+    listed = store.pending("test-1", "NEWS", SINCE, 100)
+    analyze(dsn, Fake(error=RuntimeError()))
+
+    monkeypatch.setattr(store, "pending", lambda *args: listed)
+    fake = Fake()
+    assert run(store, fake.analyzer, "NEWS", SINCE, 100) == {"SKIPPED": 1}
+    assert fake.documents == []
+    assert rows(dsn) == [("FAILED", 1)]
+
+
 def test_failure_keeps_the_feed_and_is_retried_up_to_four_times(dsn):
     before = view(dsn)
     broken = Fake(error=RuntimeError("응답 본문"))
@@ -206,6 +219,31 @@ def test_stuck_run_is_taken_over_and_its_late_result_is_dropped(dsn):
     assert rows(dsn, "status, attempts, summary") == [("DONE", 2, "한 줄")]
 
 
+@pytest.mark.parametrize("error", [None, ValueError()], ids=["late_success", "late_failure"])
+def test_result_of_a_taken_over_run_is_counted_as_skipped(dsn, error):
+    def slow(document):
+        age(dsn, 6)
+        assert analyze(dsn, Fake()) == {"DONE": 1}
+        if error:
+            raise error
+        return Result(summary="늦게 온 결과")
+
+    assert run(Store(dsn), Analyzer("test-1", slow), "NEWS", SINCE, 100) == {"SKIPPED": 1}
+    assert rows(dsn, "status, attempts, summary, error_code") == [("DONE", 2, "한 줄", None)]
+
+
+def test_stuck_run_that_finishes_before_the_takeover_is_kept(dsn):
+    store = Store(dsn)
+    [document] = store.pending("test-1", "NEWS", SINCE, 100)
+    first = store.claim(document, "test-1")
+    age(dsn, 6)
+    [stuck] = store.pending("test-1", "NEWS", SINCE, 100)
+
+    assert store.finish(document, "test-1", first, Result(summary="늦었지만 먼저 끝남"))
+    assert store.claim(stuck, "test-1") is None
+    assert rows(dsn) == [("DONE", 1)]
+
+
 def test_new_analyzer_version_analyzes_again(dsn):
     analyze(dsn, Fake())
     assert analyze(dsn, Fake(version="test-2")) == {"DONE": 1}
@@ -219,21 +257,37 @@ def test_only_the_latest_document_version_is_analyzed(dsn):
     assert [d.document_version for d in fake.documents] == [2]
 
 
-def test_renormalized_body_is_not_analyzed_again(dsn):
-    analyze(dsn, Fake())
+def renormalize(dsn, body_hash=None):
+    """같은 원문 버전에 새 정제본 행을 더한다. body_hash를 주면 본문이 달라진 것이다."""
     with psycopg.connect(dsn) as conn:
         conn.execute(
             """INSERT INTO ai.normalized_documents
                (normalized_id, source, document_id, document_version, document_type, processing_mode,
                 normalizer_version, body_hash, result, title, published_date, created_at)
                SELECT gen_random_uuid(), source, document_id, document_version, document_type,
-                      processing_mode, normalizer_version || '-next', body_hash, result, title,
-                      published_date, now() + interval '1 second'
-               FROM ai.normalized_documents"""
+                      processing_mode, normalizer_version || '-next', coalesce(%s::char(64), body_hash),
+                      result, title, published_date, now() + interval '1 second'
+               FROM ai.normalized_documents""",
+            (body_hash,),
         )
+
+
+def test_renormalized_body_is_not_analyzed_again(dsn):
+    analyze(dsn, Fake())
+    renormalize(dsn)
     fake = Fake()
     assert analyze(dsn, fake) == {}
     assert fake.documents == []
+
+
+def test_changed_body_of_the_same_version_is_analyzed_again(dsn):
+    analyze(dsn, Fake())
+    renormalize(dsn, body_hash="a" * 64)
+    assert analyze(dsn, Fake()) == {"DONE": 1}
+    original = CASES["news_live"]["response"]["body_hash"]
+    assert sorted(rows(dsn, "body_hash, status, attempts")) == sorted(
+        [(original, "DONE", 1), ("a" * 64, "DONE", 1)]
+    )
 
 
 def test_type_since_and_limit_narrow_the_targets(dsn, monkeypatch):
@@ -270,6 +324,20 @@ def test_documented_grants_are_enough_for_the_analysis_account(dsn):
         conn.execute(f"GRANT SELECT ON ai.briefing_documents_v1, ai.normalized_documents TO {role}")
         conn.execute(f"GRANT SELECT, INSERT, UPDATE ON ai.document_analysis TO {role}")
     assert analyze(make_conninfo(dsn, user=role), Fake()) == {"DONE": 1}
+
+
+def test_documented_query_reads_only_the_done_row_of_one_analyzer_version(dsn):
+    analyze(dsn, Fake())
+    analyze(dsn, Fake(error=RuntimeError(), version="test-2"))
+    document = (PROJECT / "docs/document-analysis.md").read_text(encoding="utf-8")
+    [query] = [
+        block
+        for block in re.findall(r"```sql\n(.*?)```", document, re.DOTALL)
+        if "FROM ai.briefing_documents_v1" in block
+    ]
+    with psycopg.connect(dsn) as conn:
+        assert len(conn.execute(query.replace("<분석기 버전>", "test-1")).fetchall()) == 1
+        assert conn.execute(query.replace("<분석기 버전>", "test-2")).fetchall() == []
 
 
 def test_command_without_an_analyzer_writes_nothing(dsn, monkeypatch):

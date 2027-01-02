@@ -28,6 +28,8 @@ class Document:
     published_date: date
     symbols: list[str]
     blocks: list[dict]
+    # 목록을 만들 때의 시도 횟수. 그 뒤에 다른 실행이 시도했으면 선점하지 않는다.
+    attempts: int
 
 
 @dataclass
@@ -60,22 +62,25 @@ class Store:
             return cur.execute(
                 f"""SELECT d.normalized_id, d.source, d.document_id, d.document_version, d.body_hash,
                            d.document_type, v.publisher, v.title, v.published_date, v.symbols,
-                           d.result -> 'blocks' AS blocks
+                           d.result -> 'blocks' AS blocks, coalesce(a.attempts, 0) AS attempts
                     FROM ai.briefing_documents_v1 v
                     JOIN ai.normalized_documents d USING (normalized_id)
+                    LEFT JOIN ai.document_analysis a
+                      ON a.source = d.source AND a.document_id = d.document_id
+                     AND a.document_version = d.document_version AND a.body_hash = d.body_hash
+                     AND a.analyzer_version = %(version)s
                     WHERE v.document_type = %(type)s AND v.published_date >= %(since)s
-                      AND NOT EXISTS (
-                          SELECT 1 FROM ai.document_analysis a
-                          WHERE a.source = d.source AND a.document_id = d.document_id
-                            AND a.document_version = d.document_version AND a.body_hash = d.body_hash
-                            AND a.analyzer_version = %(version)s AND NOT ({RETRYABLE}))
+                      AND (a.source IS NULL OR ({RETRYABLE}))
                     ORDER BY v.published_date DESC, v.published_at DESC NULLS LAST, v.source, v.document_id
                     LIMIT %(limit)s""",
                 {"type": document_type, "since": since, "version": version, "limit": limit},
             ).fetchall()
 
     def claim(self, document: Document, version: str) -> int | None:
-        """RUNNING 행을 커밋하고 몇 번째 시도인지 돌려준다. 다른 실행이 가진 문서는 None."""
+        """RUNNING 행을 커밋하고 몇 번째 시도인지 돌려준다.
+
+        다른 실행이 가졌거나, 목록을 만든 뒤에 시도했으면 None.
+        """
         with self._connect() as conn:
             row = conn.execute(
                 f"""INSERT INTO ai.document_analysis AS a
@@ -85,9 +90,9 @@ class Store:
                     ON CONFLICT (source, document_id, document_version, body_hash, analyzer_version)
                     DO UPDATE SET status = 'RUNNING', normalized_id = excluded.normalized_id,
                         attempts = a.attempts + 1, error_code = NULL, started_at = now(), finished_at = NULL
-                    WHERE {RETRYABLE}
+                    WHERE a.attempts = %s AND {RETRYABLE}
                     RETURNING attempts""",
-                (*_key(document, version), document.normalized_id),
+                (*_key(document, version), document.normalized_id, document.attempts),
             ).fetchone()
             return row and row[0]
 
