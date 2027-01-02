@@ -219,6 +219,20 @@ def test_stuck_run_is_taken_over_and_its_late_result_is_dropped(dsn):
     assert rows(dsn, "status, attempts, summary") == [("DONE", 2, "한 줄")]
 
 
+def test_old_result_is_dropped_while_the_takeover_is_still_running(dsn):
+    store = Store(dsn)
+    [document] = store.pending("test-1", "NEWS", SINCE, 100)
+    first = store.claim(document, "test-1")
+    age(dsn, 6)
+    [stuck] = store.pending("test-1", "NEWS", SINCE, 100)
+    second = store.claim(stuck, "test-1")
+
+    assert not store.fail(document, "test-1", first, "RuntimeError")
+    assert not store.finish(document, "test-1", first, Result(summary="늦게 온 결과"))
+    assert store.finish(stuck, "test-1", second, Result(summary="새 결과"))
+    assert rows(dsn, "status, attempts, summary, error_code") == [("DONE", 2, "새 결과", None)]
+
+
 @pytest.mark.parametrize("error", [None, ValueError()], ids=["late_success", "late_failure"])
 def test_result_of_a_taken_over_run_is_counted_as_skipped(dsn, error):
     def slow(document):
