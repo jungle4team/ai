@@ -267,6 +267,12 @@ def test_ending_after_a_longer_name_does_not_leave_only_its_prefix(tmp_path):
     assert surfaces(matcher_for(tmp_path, NAMES), "공급사는 SK 하이닉스라고만 밝혔다.") == ["SK 하이닉스"]
 
 
+@pytest.mark.parametrize("tail", ["인가를", "인가는", "인가가", "인가요", "인가에도"])
+@pytest.mark.parametrize("name", ["SK 하이닉스", "SK하이닉스"])
+def test_particles_after_inga_keep_the_whole_name(tmp_path, name, tail):
+    assert surfaces(matcher_for(tmp_path, NAMES), f"{name}{tail} 확인했다.") == [name]
+
+
 def test_too_deeply_nested_line_fails_only_that_article(tmp_path, capsys, monkeypatch):
     publish(tmp_path)
     good = json.dumps(CASES["각각 등장한 두 종목"]["raw_input"], ensure_ascii=False) + "\n"

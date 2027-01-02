@@ -17,7 +17,7 @@ from .common import NormalizationError
 from .schemas import Candidate, NewsParagraph, NewsRequest, NewsResponse
 
 # 아래 경계·공백·겹침 규칙을 바꾸면 이 값을 올린다. 같은 사전이라도 결과가 달라진다.
-MATCH_RULE = "name-match-3"
+MATCH_RULE = "name-match-4"
 CACHED_MATCHERS = 2
 # 사전은 한 글자 별칭을 거부하지만 한 글자 정식명은 받는다. "원"이라는 상장사가 "100억 원"에 걸린다.
 MIN_KEY_LENGTH = 2
@@ -37,7 +37,8 @@ PARTICLES = (
     "입니다 이자"
 ).split()
 # "도"와 "인"은 뒤에 다른 조각을 이으면 딴 낱말이 된다("가상전자도서", "현대차인도"). 그래서 끝에만 온다.
-LAST = "(?:도|인(?:만큼은?|가)?)?"
+# "인가"는 어미라 조사가 더 붙는다("SK하이닉스인가를"). 놓치면 앞부분만 같은 다른 종목(SK)이 남는다.
+LAST = "(?:도|인(?:만큼은?|가(?:에[는도]|[를는가도에의와요])?)?)?"
 
 
 def _either(words: Sequence[str]) -> str:
