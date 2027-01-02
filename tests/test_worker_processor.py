@@ -245,3 +245,15 @@ def test_contract_failure_replay_is_scoped_to_normalize(inputs):
     stocks.match.assert_not_called()
     store.save.assert_not_called()
     send.assert_not_called()
+
+
+def test_unreadable_title_goes_to_dlt(worker_dsn, inputs, dictionary):
+    publish(dictionary)
+    # 파이썬은 4300자리가 넘는 수를 바꾸지 않아, 제목의 문자 참조를 풀다가 ValueError가 난다.
+    inputs[LIVE["key"]] = LIVE["request"]["input"] | {"title": "속보 &#" + "1" * 4301 + ";"}
+    send = Mock()
+    Processor("", Store(worker_dsn), StockLookup(dictionary), send, pytest.fail).handle(record(LIVE))
+    topic, key, dlt = send.call_args.args
+    assert (topic, key, dlt["error"]["code"]) == ("dlt.normalize.realtime", LIVE["key"], "INVALID_INPUT")
+    with psycopg.connect(worker_dsn) as db:
+        assert db.execute("SELECT count(*) FROM ai.document_work").fetchone() == (0,)

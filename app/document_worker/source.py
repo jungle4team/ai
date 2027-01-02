@@ -29,7 +29,12 @@ def display_fields(event: Collected, raw: dict) -> tuple[str, str, str, date, st
     """목록과 상세에 보일 제목, 매체, 원문 주소, 한국 날짜, 발행 시각. 정규화를 통과한 입력만 받는다."""
     if isinstance(event.raw_ref, NewsRef):
         # 수집한 제목에는 &#91;속보&#93; 같은 표기가 있다. <NYT> 같은 꺾쇠 글자는 제목의 일부다.
-        title, publisher, url = clean(unescape(raw["title"])), raw["publisher"], raw["url"]
+        try:
+            title = clean(unescape(raw["title"]))
+        except ValueError as exc:
+            # 처리하지 않으면 워커가 멈추고 같은 글에서 계속 다시 멈춘다.
+            raise ProcessingError("INVALID_INPUT", "제목의 문자 참조를 읽을 수 없음") from exc
+        publisher, url = raw["publisher"], raw["url"]
     else:
         # 공시명은 뒤에 공백이 붙어 오기도 한다.
         title, publisher = clean(f"{raw['corp_name']} {raw['report_name']}"), "OpenDART"
