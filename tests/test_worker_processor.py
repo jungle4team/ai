@@ -202,7 +202,7 @@ def test_synthetic_corpus_and_correction(worker_dsn, inputs, dictionary, monkeyp
             job.handle(record(CASES[name]))
     assert opened.call_count == 102  # 같은 문서를 다시 받으면 대조하지 않는다.
     with psycopg.connect(worker_dsn) as db:
-        rows = db.execute("SELECT source, document_id, result FROM normalized_documents").fetchall()
+        rows = db.execute("SELECT source, document_id, result FROM ai.normalized_documents").fetchall()
         assert len(rows) == 102
         for src, doc_id, result in rows:
             if src == "DART":
@@ -214,9 +214,9 @@ def test_synthetic_corpus_and_correction(worker_dsn, inputs, dictionary, monkeyp
                     start, end = block["locator"]["start"], block["locator"]["end"]
                     assert inputs[f"{src}:{doc_id}"]["content"][start:end] == block["text"]
         # 12/30에 발행한 뉴스는 확정하고, 사전이 확인하기 전인 12/28·29 공시는 보류한다.
-        statuses = db.execute("SELECT status, count(*) FROM document_company_matches GROUP BY status")
+        statuses = db.execute("SELECT status, count(*) FROM ai.document_company_matches GROUP BY status")
         assert sorted(statuses.fetchall()) == [("AMBIGUOUS", 2), ("MATCHED", 100)]
-        assert db.execute("SELECT count(*) FROM document_outbox").fetchone() == (102,)
+        assert db.execute("SELECT count(*) FROM ai.document_outbox").fetchone() == (102,)
 
 
 @pytest.mark.parametrize(

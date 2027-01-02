@@ -163,9 +163,9 @@ def test_normalize_publish_independent_groups(worker_dsn, producer, tmp_path):
                 assert receive("analyze", key, cause)[0] == chunk
             wait_committed("normalize", last)
             counts = db.execute(
-                """SELECT (SELECT count(*) FROM normalized_documents),
-                          (SELECT count(*) FROM document_work),
-                          count(*), count(published_at) FROM document_outbox"""
+                """SELECT (SELECT count(*) FROM ai.normalized_documents),
+                          (SELECT count(*) FROM ai.document_work),
+                          count(*), count(published_at) FROM ai.document_outbox"""
             ).fetchone()
             assert counts == (2, 2, 2, 2)
 
@@ -192,7 +192,7 @@ def test_backfill_stock_dlt_then_replay(worker_dsn, producer, tmp_path):
         assert failed["attempts"] == 4 and failed["offset"] == str(msg.offset())
         assert failed["error"]["code"] == "TEMPORARY_UNAVAILABLE"
         with psycopg.connect(worker_dsn) as db:
-            assert db.execute("SELECT count(*) FROM document_work").fetchone() == (0,)
+            assert db.execute("SELECT count(*) FROM ai.document_work").fetchone() == (0,)
     # 접수일에 확인한 사전이므로, 처리한 날이 아니라 접수일로 대조해야 확정된다.
     publish_dictionary(dictionary, date.fromisoformat(sample["request"]["input"]["receipt_date"]))
     with worker("replay", *args), worker("publish", *args):
@@ -202,5 +202,5 @@ def test_backfill_stock_dlt_then_replay(worker_dsn, producer, tmp_path):
         assert result["body_hash"] == sample["response"]["body_hash"]
         assert receive("analyze", key, cause, "documents.normalized.backfill")[0] == result
         with psycopg.connect(worker_dsn) as db:
-            matches = db.execute("SELECT status, symbol FROM document_company_matches").fetchall()
+            matches = db.execute("SELECT status, symbol FROM ai.document_company_matches").fetchall()
         assert matches == [("MATCHED", "000001")]

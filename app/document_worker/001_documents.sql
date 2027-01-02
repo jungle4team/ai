@@ -1,3 +1,12 @@
+-- 백엔드와 같은 DB를 쓴다. public을 비워 둬야 백엔드 Flyway의 첫 실행이 거절되지 않는다.
+CREATE SCHEMA IF NOT EXISTS ai;
+-- 스키마 없이 만들던 때의 표는 자료째 옮긴다. ai에 같은 표가 이미 있으면 여기서 실패한다.
+ALTER TABLE IF EXISTS public.normalized_documents SET SCHEMA ai;
+ALTER TABLE IF EXISTS public.document_company_matches SET SCHEMA ai;
+ALTER TABLE IF EXISTS public.document_work SET SCHEMA ai;
+ALTER TABLE IF EXISTS public.document_outbox SET SCHEMA ai;
+SET search_path TO ai;
+
 CREATE TABLE IF NOT EXISTS normalized_documents (
     normalized_id uuid PRIMARY KEY,
     source text NOT NULL,

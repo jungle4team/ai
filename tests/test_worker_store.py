@@ -29,13 +29,13 @@ def news(version=1):
     return event, normalize(event, case["request"]["input"])
 
 
-def counts(dsn):
+def counts(dsn, schema="ai"):
     with psycopg.connect(dsn) as conn:
         return conn.execute(
-            """SELECT (SELECT count(*) FROM normalized_documents),
-                      (SELECT count(*) FROM document_company_matches),
-                      (SELECT count(*) FROM document_work),
-                      (SELECT count(*) FROM document_outbox)"""
+            f"""SELECT (SELECT count(*) FROM {schema}.normalized_documents),
+                       (SELECT count(*) FROM {schema}.document_company_matches),
+                       (SELECT count(*) FROM {schema}.document_work),
+                       (SELECT count(*) FROM {schema}.document_outbox)"""
         ).fetchone()
 
 
@@ -53,8 +53,8 @@ def test_duplicate_modes_and_new_version(worker_dsn):
     with psycopg.connect(worker_dsn) as conn:
         stored, stock, symbol, payload = conn.execute(
             """SELECT d.result, m.stock_id, m.symbol, o.payload
-               FROM normalized_documents d JOIN document_company_matches m USING (normalized_id)
-               JOIN document_outbox o USING (normalized_id) WHERE published_at IS NULL"""
+               FROM ai.normalized_documents d JOIN ai.document_company_matches m USING (normalized_id)
+               JOIN ai.document_outbox o USING (normalized_id) WHERE published_at IS NULL"""
         ).fetchone()
     assert stored == CASES["news_live"]["response"]
     assert (stock, symbol) == (101, "000001")
@@ -81,7 +81,7 @@ def test_empty_and_multiple_candidates(worker_dsn):
     with psycopg.connect(worker_dsn) as conn:
         rows = conn.execute(
             """SELECT d.document_version, m.candidate_index, m.status, m.stock_id
-               FROM normalized_documents d JOIN document_company_matches m USING (normalized_id)
+               FROM ai.normalized_documents d JOIN ai.document_company_matches m USING (normalized_id)
                ORDER BY m.candidate_index"""
         ).fetchall()
     assert rows == [(2, 0, "MATCHED", 101), (2, 1, "NOT_FOUND", None)]

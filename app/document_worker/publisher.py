@@ -48,7 +48,7 @@ def kafka_sender(servers: str) -> Send:
 
 def publish_next(conn: psycopg.Connection, mode: str, send: Send) -> bool:
     row = conn.execute(
-        """SELECT event_id, source, document_id, payload FROM document_outbox
+        """SELECT event_id, source, document_id, payload FROM ai.document_outbox
            WHERE processing_mode = %s AND published_at IS NULL
            ORDER BY created_at, event_id LIMIT 1""",
         (mode.upper(),),
@@ -58,7 +58,7 @@ def publish_next(conn: psycopg.Connection, mode: str, send: Send) -> bool:
     event_id, source, document_id, payload = row
     send(f"documents.normalized.{mode}", f"{source}:{document_id}", payload)
     conn.execute(
-        "UPDATE document_outbox SET published_at = now() WHERE event_id = %s AND published_at IS NULL",
+        "UPDATE ai.document_outbox SET published_at = now() WHERE event_id = %s AND published_at IS NULL",
         (event_id,),
     )
     return True
@@ -77,7 +77,7 @@ def relay(dsn: str, mode: str, send: Send):
         while True:
             if time.monotonic() >= next_report:
                 count = conn.execute(
-                    "SELECT count(*) FROM document_outbox"
+                    "SELECT count(*) FROM ai.document_outbox"
                     " WHERE processing_mode = %s AND published_at IS NULL",
                     (mode.upper(),),
                 ).fetchone()[0]
